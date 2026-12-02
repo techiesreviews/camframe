@@ -263,6 +263,9 @@ func checks() -> Int32 {
     }
 
     var pixels: [String: String] = [:]
+    // Milliseconds from the Full screen click until the corners showed the camera (repaintMs),
+    // or until the check gave up (gaveUpMs), per round.
+    var fullScreenTimes: [String: Int] = [:]
 
     // 1. Circle at rest. (58, 94) is inside the camera's bounding box but outside the circle.
     guard let circle = capture(around: bubble.bounds, name: "circle") else {
@@ -471,13 +474,16 @@ func checks() -> Int32 {
             failures.append("Full screen toolbar did not fill the display: \(bubble.bounds)")
         }
         // On a busy CI Mac the window can fill the display while its last Compact frame is still
-        // on screen (a scaled bubble over the backdrop). Give the repaint up to 2.5 s more, then
-        // judge the last capture, so a picture that never arrives still fails.
+        // on screen (a scaled bubble over the backdrop). Keep capturing, 250 ms apart, until the
+        // corners show the camera or 2.5 s have passed since the first capture; then judge the
+        // last capture, so a picture that never arrives still fails.
         var cornerFailures: [String] = []
         var captured = false
         let fullScreenStart = Date()
-        for attempt in 0..<11 {
-            if attempt > 0 { sleepMs(250); refresh() }
+        var firstTry = true
+        while firstTry || Date().timeIntervalSince(fullScreenStart) < 2.5 {
+            if !firstTry { sleepMs(250); refresh() }
+            firstTry = false
             guard let shot = capture(around: bubble.bounds, name: "fullscreen\(suffix)", padding: 0) else { continue }
             captured = true
             cornerFailures = []
@@ -493,8 +499,9 @@ func checks() -> Int32 {
             if cornerFailures.isEmpty { break }
         }
         let fullScreenWaitMs = Int(Date().timeIntervalSince(fullScreenStart) * 1000) + 700
-        pixels["fullscreen\(suffix).repaintMs"] = "\(fullScreenWaitMs)"
-        log("Full screen corners judged \(fullScreenWaitMs) ms after the click")
+        let waitKey = cornerFailures.isEmpty ? "repaintMs" : "gaveUpMs"
+        fullScreenTimes["round\(round).\(waitKey)"] = fullScreenWaitMs
+        log("Full screen corners judged \(fullScreenWaitMs) ms after the click (\(waitKey))")
         if !captured { failures.append("could not capture Full screen") }
         failures.append(contentsOf: cornerFailures)
         moveMouse(CGPoint(x: display.midX, y: display.minY + 44), settleMs: 400)
@@ -536,6 +543,7 @@ func checks() -> Int32 {
     report["keyboardShapeSwitch"] = keyboardShapeSwitch
     report["activeAppDuringOtherAppCheck"] = frontApp
     report["pixels"] = pixels
+    report["fullScreenRepaintMs"] = fullScreenTimes
     report["backdrop"] = "\(backdrop)"
     report["captureScale"] = circle.scale
     report["rust"] = [
