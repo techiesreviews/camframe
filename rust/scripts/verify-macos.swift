@@ -470,17 +470,33 @@ func checks() -> Int32 {
         if abs(bubble.bounds.width - display.width) > 2 || abs(bubble.bounds.height - display.height) > 2 {
             failures.append("Full screen toolbar did not fill the display: \(bubble.bounds)")
         }
-        if let shot = capture(around: bubble.bounds, name: "fullscreen\(suffix)", padding: 0) {
+        // On a busy CI Mac the window can fill the display while its last Compact frame is still
+        // on screen (a scaled bubble over the backdrop). Give the repaint up to 2.5 s more, then
+        // judge the last capture, so a picture that never arrives still fails.
+        var cornerFailures: [String] = []
+        var captured = false
+        let fullScreenStart = Date()
+        for attempt in 0..<11 {
+            if attempt > 0 { sleepMs(250); refresh() }
+            guard let shot = capture(around: bubble.bounds, name: "fullscreen\(suffix)", padding: 0) else { continue }
+            captured = true
+            cornerFailures = []
             for (name,x,y) in [("TL",4.0,4.0),("TR",bubble.bounds.width-5,4.0),("BL",4.0,bubble.bounds.height-5),("BR",bubble.bounds.width-5,bubble.bounds.height-5)] {
                 let pixel = shot.at(bubble.bounds,x,y)
                 pixels["fullscreen\(suffix).\(name)"] = "\(pixel)"
                 log("Full screen \(name) at (\(x),\(y)): \(pixel), window \(bubble.bounds), display \(display)")
-                if pixel.near(backdrop) { failures.append("Full screen camera leaves a transparent corner") }
+                if pixel.near(backdrop) { cornerFailures.append("Full screen camera leaves a transparent corner") }
                 // generate_demo_pattern (camera.rs) is blue/teal at every corner. A stale scene can
                 // expose Finder or the menu bar, which is not the magenta backdrop.
-                else if pixel.r >= 150 || pixel.b < 80 { failures.append("Full screen \(name) does not show the camera") }
+                else if pixel.r >= 150 || pixel.b < 80 { cornerFailures.append("Full screen \(name) does not show the camera") }
             }
-        } else { failures.append("could not capture Full screen") }
+            if cornerFailures.isEmpty { break }
+        }
+        let fullScreenWaitMs = Int(Date().timeIntervalSince(fullScreenStart) * 1000) + 700
+        pixels["fullscreen\(suffix).repaintMs"] = "\(fullScreenWaitMs)"
+        log("Full screen corners judged \(fullScreenWaitMs) ms after the click")
+        if !captured { failures.append("could not capture Full screen") }
+        failures.append(contentsOf: cornerFailures)
         moveMouse(CGPoint(x: display.midX, y: display.minY + 44), settleMs: 400)
         if let toolbarShot = capture(around: bubble.bounds, name: "fullscreen-toolbar\(suffix)", padding: 0) {
             let toolbarPixel = toolbarShot.at(bubble.bounds, bubble.bounds.width / 2, 44)
