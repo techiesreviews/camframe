@@ -2,8 +2,10 @@ name: Rust app (Windows)
 
 # Builds, tests and checks the Rust app (rust/) on a real Windows desktop and uploads an unsigned
 # build as a CI artifact. Never publishes a release, never creates a tag, never signs.
+# release-rust.yml calls this same job on a rust-v tag and publishes the files it uploads (ADR 0046).
 
 on:
+  workflow_call:
   workflow_dispatch:
   # The Preferences fixtures and 0.9.0's settings and Scenes rules are the Rust app's contract
   # (ADR 0041), so a change there runs this job too.
@@ -30,7 +32,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-windows-${{ github.event.pull_request.number || github.ref }}
+  # The calling workflow's name keeps a release run from cancelling, or being cancelled by, a test build of the same ref.
+  group: rust-windows-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

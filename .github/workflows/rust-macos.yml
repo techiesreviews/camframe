@@ -3,8 +3,10 @@ name: Rust app (macOS)
 # Builds, tests and checks the Rust app (rust/) on a real macOS desktop (Apple Silicon) and
 # uploads an unsigned build as a CI artifact (only the ad-hoc signature Apple Silicon needs to
 # start a program; no developer certificate). Never publishes a release, never creates a tag.
+# release-rust.yml calls this same job on a rust-v tag and publishes the files it uploads (ADR 0046).
 
 on:
+  workflow_call:
   workflow_dispatch:
   # The Preferences fixtures and 0.9.0's settings and Scenes rules are the Rust app's contract
   # (ADR 0041), so a change there runs this job too.
@@ -31,7 +33,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-macos-${{ github.event.pull_request.number || github.ref }}
+  # The calling workflow's name keeps a release run from cancelling, or being cancelled by, a test build of the same ref.
+  group: rust-macos-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -166,12 +169,12 @@ jobs:
           rust/target/release/check-panel-text verification-macos/packaged-app/camera-panel.png
           cp rust/README.md dist/README.txt
           cp LICENSE dist/LICENSE.txt
-          (cd dist && ditto -c -k --keepParent "CamFrame Rust.app" "CamFrame-Rust-macOS-${{ matrix.arch }}-beta.zip")
+          (cd dist && ditto -c -k --keepParent "CamFrame Rust.app" "CamFrame-Rust-0.1.0-macOS-${{ matrix.arch }}-beta.zip")
           mkdir -p dist/dmg
           cp -R "$app" dist/dmg/
           ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname "CamFrame Rust beta" -srcfolder dist/dmg -ov -format UDZO "dist/CamFrame-Rust-macOS-${{ matrix.arch }}-beta.dmg"
-          hdiutil verify "dist/CamFrame-Rust-macOS-${{ matrix.arch }}-beta.dmg"
+          hdiutil create -volname "CamFrame Rust beta" -srcfolder dist/dmg -ov -format UDZO "dist/CamFrame-Rust-0.1.0-macOS-${{ matrix.arch }}-beta.dmg"
+          hdiutil verify "dist/CamFrame-Rust-0.1.0-macOS-${{ matrix.arch }}-beta.dmg"
           rm -rf dist/dmg
           rm -rf "$app"
           ls -l dist

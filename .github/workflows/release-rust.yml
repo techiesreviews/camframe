@@ -1,0 +1,101 @@
+name: Release Rust app
+
+# Publishes the Rust app (rust/) as its own GitHub release beside the Electron app (ADR 0046).
+# A `rust-v<version>` tag checks the release records, builds and checks the app on Windows and
+# macOS with the same jobs as every test build, and publishes the installers. Electron's
+# build-desktop.yml fires only on `v*` tags, so the two releases never trigger each other.
+# A manual run builds and checks the same files on any branch and publishes nothing.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'rust-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  hold:
+    name: Check the release records
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Only this file: Electron's tag hold in npm test refuses every tag that is not v<package version>.
+      - name: Check the version, the tag and its Go record
+        run: node --test test/rust-release.test.js
+
+  windows:
+    name: Windows
+    needs: hold
+    uses: ./.github/workflows/rust-windows.yml
+
+  macos:
+    name: macOS
+    needs: hold
+    uses: ./.github/workflows/rust-macos.yml
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/rust-v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release notes
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: rust/packaging/release-notes.md
+          sparse-checkout-cone-mode: false
+
+      - name: Download the Windows build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: camframe-rust-windows-*
+          path: builds
+
+      - name: Download the macOS builds
+        uses: actions/download-artifact@v8
+        with:
+          pattern: camframe-rust-macos-*
+          path: builds
+
+      # Only the six downloads Lex and viewers install; the test builds also hold a bare exe, a
+      # README and the licence, which are already inside each installer.
+      - name: Pick the installers and write their checksums
+        run: |
+          version="${GITHUB_REF_NAME#rust-v}"
+          mkdir release
+          for name in \
+            "CamFrame-Rust-Setup-$version-Windows-x64.exe" \
+            "CamFrame-Rust-Portable-$version-Windows-x64.exe" \
+            "CamFrame-Rust-$version-macOS-arm64-beta.dmg" \
+            "CamFrame-Rust-$version-macOS-arm64-beta.zip" \
+            "CamFrame-Rust-$version-macOS-x64-beta.dmg" \
+            "CamFrame-Rust-$version-macOS-x64-beta.zip"; do
+            found=$(find builds -type f -name "$name")
+            if [ "$(printf '%s\n' "$found" | grep -c .)" -ne 1 ]; then
+              echo "::error::expected exactly one $name, found: ${found:-none}"
+              exit 1
+            fi
+            cp "$found" "release/$name"
+          done
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
+          ls -l release
+          cat release/SHA256SUMS.txt
+
+      # Not marked latest: Electron 0.9.0 stays the main download until Lex decides the switch (ADR 0041).
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "CamFrame Rust ${GITHUB_REF_NAME#rust-v}" --notes-file rust/packaging/release-notes.md --latest=false

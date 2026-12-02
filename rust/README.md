@@ -12,8 +12,9 @@ feature to match CamFrame 0.9.0 (TOOLS-393); this file lists what works so far.
   its first start it copies 0.9.0's Preferences once; 0.9.0's file is only read, never changed.
   The camera frame starts at 0 px, white. Imported settings and earlier Rust test settings reset
   only that frame once; a frame chosen afterwards survives restarts (ADR 0043).
-- **Unsigned test downloads.** No release or auto-update. The macOS app carries only the ad-hoc
-  signature Apple Silicon needs to start a program.
+- **Unsigned downloads, released beside 0.9.0.** Each version is a GitHub release named
+  `rust-v<version>` (ADR 0046); CamFrame 0.9.0 stays the main download, and nothing updates
+  itself. The macOS app carries only the ad-hoc signature Apple Silicon needs to start a program.
 
 ## What works now
 
@@ -62,9 +63,10 @@ Controls expose names, states and focus to screen readers; Scene changes have a 
 NVDA and VoiceOver still require a human check.
 
 CI produces a Windows per-user NSIS installer and a single-file Portable executable, and Mac DMG
-and ZIP downloads for both ARM and Intel. These remain test downloads with a separate identity.
-Installation and uninstallation do not remove 0.9.0 or either settings folder. Switch-over and
-cleanup of 0.9.0's old login entry wait for Lex's try and go; no release is published by these jobs.
+and ZIP downloads for both ARM and Intel, with a separate identity from 0.9.0. Installation and
+uninstallation do not remove 0.9.0 or either settings folder. These test builds publish nothing; a
+`rust-v<version>` tag runs the same jobs and publishes their installers as a release. Replacing
+0.9.0 and cleaning up its old login entry are a later decision.
 
 Real camera quality, hot-plug recovery and effect appearance still need Windows and Mac hardware
 checks; Linux tests exercise the portable rules and drawing inputs. Resampling remains on the
@@ -99,8 +101,9 @@ the native device's stable id afterwards.
 
 ## macOS first start
 
-From the macOS CI run, download `camframe-rust-macos-arm64-beta`, unzip it and the zip inside it,
-and open `CamFrame Rust.app`.
+From the GitHub release, download `CamFrame-Rust-<version>-macOS-arm64-beta.dmg` (Apple Silicon)
+or the `x64` one (Intel), open it and drag `CamFrame Rust.app` to Applications. From a macOS CI
+run, download `camframe-rust-macos-arm64-beta`, unzip it and the zip inside it instead.
 
 - The app is not signed with an Apple Developer ID or notarized, so macOS blocks it the first
   time. Double-click it and press **Done**, then open System Settings → Privacy & Security, press
