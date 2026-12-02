@@ -202,6 +202,7 @@ test('the Rust tag hold rules', () => {
   assert.equal(hold(tag, { '2026-12-02-rust-v9.9.9-go.md': go }), 'ok', 'one valid Go file')
   assert.match(hold(tag, {}), /no <date>-rust-v9\.9\.9-go\.md/, 'no Go file')
   assert.match(hold(tag, { '2026-12-02-v9.9.9-go.md': go }), /no <date>-rust-v9\.9\.9-go\.md/, 'an Electron Go file does not count')
+  assert.match(hold(tag, { '2026-12-02-rust-v9.9.9-no-go.md': go }), /no <date>-rust-v9\.9\.9-go\.md/, 'a No-go file does not count')
   assert.match(hold(tag, { 'draft-rust-v9.9.9-go.md': go }), /ignored, the name is not exactly that: draft-rust-v9\.9\.9-go\.md/, 'an undated Go file')
   assert.match(hold(tag, { '2026-12-02-rust-v9.9.9-go.md': go, '2026-12-03-rust-v9.9.9-go.md': go }), /more than one/, 'two Go files')
   assert.match(hold(tag, { '2026-12-02-rust-v9.9.9-go.md': '- **Version:** 9.9.9\n- **Decision:** No-go' }), /Decision line/, 'a No-go decision')
