@@ -2,8 +2,10 @@
 
 ## Status
 
-Accepted — 2026-12-02 (TOOLS-393). Extends ADR 0041 and ADR 0042: the Rust app now has a release
-path. The Electron release (`build-desktop.yml`, `v*` tags) is unchanged.
+Accepted — 2026-12-02 (TOOLS-393). Extends ADR 0041 and amends ADR 0042: CI may now publish a
+Rust release, but only from a `rust-v` tag push (ADR 0042 said CI makes "never a release, tag or
+production update"), and ADR 0042's person-checked release gates apply as set out below. The
+Electron release (`build-desktop.yml`, `v*` tags) is unchanged.
 
 ## Context
 
@@ -33,10 +35,16 @@ plain `v0.1.0` tag would therefore start an Electron release and fail it.
      build;
   3. only on a tag, a release job publishes six files (Windows Setup and Portable, Mac arm64
      and x64 DMG and ZIP) with `SHA256SUMS.txt` and `rust/packaging/release-notes.md` as text.
-  A manual run builds and checks the same files on any branch and publishes nothing. GitHub
-  offers the manual run only once the workflow file is on the default branch (`main`), so a pull
-  request that changes the workflow, its test or the release notes runs it too, also without
-  publishing.
+  A manual run builds and checks the same files and publishes nothing, even when started on a
+  tag: only a tag push publishes. GitHub offers the manual run only once the workflow file is on
+  the default branch (`main`), so a pull request that changes the workflow, the two build
+  workflows, its test or the release notes runs it too, also without publishing.
+- ADR 0042's release gates that a person must check (real cameras, NVDA and VoiceOver, real
+  start time and memory) still apply to every Rust release. A Rust release that is not marked
+  latest, with Electron kept as the main download and the Mac files labelled beta, may go out
+  with some of them Not run only when its Go run lists each Not run check and Lex has accepted
+  them by name on its "Known exceptions accepted by" line before the tag is pushed. Replacing
+  Electron 0.9.0 with the Rust app needs all of them run.
 - The Mac downloads carry the version and stay labelled beta
   (`CamFrame-Rust-<version>-macOS-<arch>-beta.dmg`) until a person has tried them on a Mac.
 - The downloads stay unsigned. Nothing updates itself.
@@ -52,6 +60,6 @@ plain `v0.1.0` tag would therefore start an Electron release and fail it.
   release notes together; a missed copy fails the hold before anything is built.
 - A flaky check in the Mac or Windows job (for example the Mac full-screen corner check) stops
   the release; GitHub's "Re-run failed jobs" retries it without a new tag.
-- ADR 0042's release gates that a person must check (real cameras, NVDA and VoiceOver, real
-  start time and memory) are not closed by this ADR; each Go run lists which ones were not run.
+- ADR 0042's person-checked gates are not closed by this ADR. Each Go run lists which ones were
+  not run and who accepted that; a Go without Lex's acceptance by name is not ready to tag.
 - Replacing Electron 0.9.0 with the Rust app, signing, and updates remain later decisions.

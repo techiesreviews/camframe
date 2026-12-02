@@ -126,7 +126,7 @@ test('release-rust.yml checks first, builds with the test-build jobs and publish
   // A manual run works only once the file is on the default branch, so a pull request that changes the release path runs it.
   assert.match(
     releaseWorkflow,
-    /^ {2}pull_request:\n {4}paths:\n {6}- '\.github\/workflows\/release-rust\.yml'\n {6}- 'test\/rust-release\.test\.js'\n {6}- 'rust\/packaging\/release-notes\.md'\n/m,
+    /^ {2}pull_request:\n {4}paths:\n {6}- '\.github\/workflows\/release-rust\.yml'\n {6}- '\.github\/workflows\/rust-windows\.yml'\n {6}- '\.github\/workflows\/rust-macos\.yml'\n {6}- 'test\/rust-release\.test\.js'\n {6}- 'rust\/packaging\/release-notes\.md'\n/m,
     'a pull request that changes the release path runs it without publishing'
   )
   assert.match(releaseWorkflow, /^permissions:\n {2}contents: read$/m, 'read-only by default')
@@ -136,12 +136,45 @@ test('release-rust.yml checks first, builds with the test-build jobs and publish
     assert.match(read(`.github/workflows/${file}`), /^on:\n {2}workflow_call:\n/m, `${file} can be called`)
   }
   const release = releaseWorkflow.slice(releaseWorkflow.indexOf('\n  release:\n'))
-  assert.match(release, /^ {4}if: startsWith\(github\.ref, 'refs\/tags\/rust-v'\)$/m, 'publishes only on a rust-v tag')
+  // A manual run started on a tag has the tag as github.ref too; only the tag push may publish.
+  assert.match(
+    release,
+    /^ {4}if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/rust-v'\)$/m,
+    'publishes only on a rust-v tag push'
+  )
   assert.match(release, /^ {6}contents: write$/m, 'only the release job may write')
   assert.equal(releaseWorkflow.match(/contents: write/g).length, 1, 'no other job may write')
   assert.match(release, /gh release create "\$GITHUB_REF_NAME"/)
   assert.match(release, /--latest=false/, 'Electron stays the latest release until Lex decides otherwise (ADR 0041)')
   assert.doesNotMatch(releaseWorkflow, /run: npm (test|run)/, 'Electron\'s tag hold refuses rust-v tags')
+})
+
+// The release job runs only on a tag, so a pull request never runs it: these names must be checked here, or a renamed
+// download would first fail on the tag.
+test('release-rust.yml publishes exactly the files the build jobs make and upload', () => {
+  const loop = releaseWorkflow.match(/for name in \\\n([\s\S]*?); do\n/)
+  assert.ok(loop, 'the "Pick the installers" loop')
+  const picked = [...loop[1].matchAll(/"([^"]+)"/g)].map((match) => match[1].replaceAll('$version', version))
+  assert.equal(picked.length, 6, 'Windows Setup and Portable, Mac arm64 and x64 DMG and ZIP')
+  const macos = read('.github/workflows/rust-macos.yml')
+  const arches = [...macos.matchAll(/^ {12}arch: (\S+)$/gm)].map((match) => match[1])
+  assert.deepEqual([...arches].sort(), ['arm64', 'x64'], 'rust-macos.yml builds both Mac architectures')
+  const made = new Set()
+  for (const file of ['rust/packaging/windows.nsi', '.github/workflows/rust-windows.yml', '.github/workflows/rust-macos.yml']) {
+    for (const [name] of read(file).matchAll(/CamFrame-Rust-[A-Za-z0-9.${}_ -]+?\.(?:exe|dmg|zip)/g)) {
+      for (const arch of arches) made.add(name.replaceAll('${{ matrix.arch }}', arch))
+    }
+  }
+  for (const name of picked) assert.ok(made.has(name), `a build job makes ${name}`)
+  // Each build job uploads its dist/ folder under a name the release job downloads.
+  for (const [file, uploaded, pattern] of [
+    ['.github/workflows/rust-windows.yml', 'camframe-rust-windows-x64', 'camframe-rust-windows-*'],
+    ['.github/workflows/rust-macos.yml', 'camframe-rust-macos-${{ matrix.arch }}-beta', 'camframe-rust-macos-*']
+  ]) {
+    assert.match(read(file), new RegExp(`name: ${escapeRegExp(uploaded)}\\n {10}path: dist/\\n`), `${file} uploads dist/ as ${uploaded}`)
+    assert.match(releaseWorkflow, new RegExp(`pattern: ${escapeRegExp(pattern)}$`, 'm'), `the release job downloads ${pattern}`)
+    assert.ok(tagMatches(pattern, uploaded.replace('${{ matrix.arch }}', 'x64')), `${pattern} matches ${uploaded}`)
+  }
 })
 
 test('product-history.md has a Rust release row for the current Rust version, linking its release run', () => {

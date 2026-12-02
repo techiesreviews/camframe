@@ -4,6 +4,8 @@
 
 Accepted — 2026-11-21, implementing Lex's TOOLS-393 answers. Extends ADR 0041's initial bubble
 scope to the complete test app and supersedes its temporary "no installer" limit for test builds.
+Amended by ADR 0046 (2026-12-02): CI may publish a Rust release from a `rust-v` tag push, and ADR
+0046 says how the person-checked release gates below apply to a release beside Electron.
 
 ## Context
 
