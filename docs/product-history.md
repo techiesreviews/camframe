@@ -27,6 +27,14 @@ This ledger answers four different questions that a changelog usually mixes toge
 
 Historical validation is evidence about those revisions, not proof that the current environment still behaves identically.
 
+## Rust app releases
+
+The Rust app (`rust/`) has its own version and is released by a `rust-v<version>` tag beside the Electron app (ADR 0046). The newest row comes first.
+
+| Version | Retained outcome | Historical validation recorded at the time |
+| --- | --- | --- |
+| 0.1.0 | First release of CamFrame rebuilt in Rust with GPUI (TOOLS-393, PR #72 and this release's PR): the 0.9.0 bubble, toolbar, Camera and Style controls, Full screen, Scenes, Prompter link API 2 and the first-run guide; Windows per-user Setup and Portable, Mac arm64 and x64 DMG and ZIP labelled beta; own settings folder, 0.9.0's settings copied once; unsigned, not marked latest, Electron 0.9.0 stays the main download (ADR 0041, 0042, 0043, 0046) | Lex tried it and gave the go on 2026-12-02 and asked to look at the sound feeling behind the camera during live streams and recordings (TOOLS-523); the platform and build he tried were not recorded. Windows and Mac CI jobs build and check every download on real desktops. Not run: NVDA and VoiceOver, start time and memory on real hardware, a person on a Mac. See `verification/runs/2026-12-02-rust-v0.1.0-release.md` and `verification/runs/2026-12-02-rust-v0.1.0-go.md` |
+
 ## Retained decisions
 
 | Topic | What stayed | Record |
