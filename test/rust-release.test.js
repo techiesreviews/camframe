@@ -123,6 +123,12 @@ test('the Electron and Rust release workflows never fire on each other\'s tags',
 
 test('release-rust.yml checks first, builds with the test-build jobs and publishes only on a rust-v tag', () => {
   assert.match(releaseWorkflow, /^on:\n {2}workflow_dispatch:\n/m, 'a manual run builds the same files')
+  // A manual run works only once the file is on the default branch, so a pull request that changes the release path runs it.
+  assert.match(
+    releaseWorkflow,
+    /^ {2}pull_request:\n {4}paths:\n {6}- '\.github\/workflows\/release-rust\.yml'\n {6}- 'test\/rust-release\.test\.js'\n {6}- 'rust\/packaging\/release-notes\.md'\n/m,
+    'a pull request that changes the release path runs it without publishing'
+  )
   assert.match(releaseWorkflow, /^permissions:\n {2}contents: read$/m, 'read-only by default')
   assert.match(releaseWorkflow, /run: node --test test\/rust-release\.test\.js$/m, 'the hold runs this file')
   for (const file of ['rust-windows.yml', 'rust-macos.yml']) {

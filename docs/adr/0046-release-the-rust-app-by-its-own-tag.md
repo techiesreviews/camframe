@@ -33,7 +33,10 @@ plain `v0.1.0` tag would therefore start an Electron release and fail it.
      build;
   3. only on a tag, a release job publishes six files (Windows Setup and Portable, Mac arm64
      and x64 DMG and ZIP) with `SHA256SUMS.txt` and `rust/packaging/release-notes.md` as text.
-  A manual run builds and checks the same files on any branch and publishes nothing.
+  A manual run builds and checks the same files on any branch and publishes nothing. GitHub
+  offers the manual run only once the workflow file is on the default branch (`main`), so a pull
+  request that changes the workflow, its test or the release notes runs it too, also without
+  publishing.
 - The Mac downloads carry the version and stay labelled beta
   (`CamFrame-Rust-<version>-macOS-<arch>-beta.dmg`) until a person has tried them on a Mac.
 - The downloads stay unsigned. Nothing updates itself.
