@@ -56,7 +56,7 @@ The JPEG test frames were made with Pillow (quality 85, 4:2:2), like a webcam's 
 
 1. Timing: `cargo test --release -p camframe-rust frame_work_timing -- --ignored --nocapture` in `rust/` (set `CAMFRAME_JPEG_DIR` to a folder with `frame-720.jpg`, `frame-1080.jpg` and `frame-2160.jpg` for MJPEG). The test is in `rust/app/src/camera.rs` and is ignored in normal runs because it measures the machine it runs on.
 2. Queue model: the script below simulates 20 s of camera frames for each case, skips the first quarter, and reports how old the shown frame is when CamFrame shows it (median and maximum). It assumes 4 driver buffers on Windows; the real number depends on the driver.
-3. Unit tests (automated, in `camera.rs`): the handoff keeps only the newest of three frames; when two frames wait, only the newer one is decoded and shown; 30 bad frames in a row make the camera give up and one good frame resets the count.
+3. Unit tests (automated, in `camera.rs`): the handoff keeps only the newest of three frames; when two frames wait, only the newer one is decoded and shown; a waiting decoder wakes for a new frame and for the end of reading; the bad-frame count reaches the limit after 30 bad frames and one good frame resets it; and the reading thread's decision (`judge_read`) gives up with the failed-camera message once that limit is reached, gives up on 30 read errors in a row with their own message, and resets the read errors after a good read.
 4. Not possible here: this Linux machine has no camera, and the Windows and macOS CI runners have none either, so no real-camera measurement was made.
 
 ```python
@@ -97,12 +97,12 @@ How old the picture is when CamFrame shows it, CamFrame's part only (median, max
 | Variant | Automated evidence | Manual evidence | Outcome |
 | --- | --- | --- | --- |
 | Baseline | timing test and queue model above | Lex: "sometimes it feels like the sound lags behind" (platform not recorded) | delay grows to 100–400 ms on Windows once the work per frame is longer than the frame time |
-| A | the three unit tests pass; `kit unit` passes | not run (no camera here) | waits for a clap test on Lex's setup |
+| A | the five new unit tests pass in `kit rust` (cargo test and Clippy); `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a clap test on Lex's setup |
 
 ## Interpretation
 
 - At the default setting (720p bubble) on a fast CPU, CamFrame adds about 5 ms and nothing queues. The problem starts only when the work for one frame takes longer than the camera's frame time: higher quality, full screen, glow, a capture card's raw formats, or OBS encoding on the same CPU. That fits "sometimes".
-- Once it starts, Windows shows frames in order, 100–400 ms old, and stays that far behind for as long as the work stays slow. The Mac shows the oldest waiting frame, 40–140 ms old. Variant A cuts the Windows numbers to 30–90 ms and the Mac numbers a little; it cannot make a frame that takes 80 ms to decode show sooner than 80 ms.
+- Once it starts, Windows shows frames in order, 100–400 ms old, and stays that far behind for as long as the work stays slow. The Mac shows the oldest waiting frame, 40–140 ms old. Variant A cuts the Windows numbers to about 30–95 ms (31, 57 and 93 ms) and the Mac numbers by up to a third (38, 65 and 140 ms become 31, 57 and 93 ms); it cannot make a frame that takes 80 ms to decode show sooner than 80 ms.
 - The direction matters. A late picture makes the sound seem early. If Lex really hears the sound late, compared with his lips, the cause is outside CamFrame's picture path, for example an audio sync offset in OBS or a microphone delay. A clap test tells the two apart.
 - Not proven: the number of driver buffers on Lex's camera (4 is assumed), the speed of Lex's CPU, which camera format and quality he used, and whether he streamed from Windows or the Mac.
 
