@@ -548,7 +548,8 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
             }
             ReadOutcome::Retry => {}
             ReadOutcome::GiveUp(failure) => {
-                handoff.reset_bad_frames();
+                // The bad-frame count is cleared only when a camera opens again, so a frame the
+                // decoding thread already took is not shown over the message.
                 camera_unavailable(slot, wake, failure);
                 if let Some(mut failed) = camera.take() {
                     let _ = failed.stop_stream();
