@@ -30,6 +30,10 @@ Mac only (`rust/app/src/mac_overlay.rs`). After a window resize the app used to 
 | Release Rust app, PR #77 | Pass (hold, Windows, macOS; publish skipped) | [47001545266](https://github.com/techiesreviews/camframe/actions/runs/47001545266); arm64: 981, 931, 993, 1028, 1010, 892 |
 | Rust app (Windows), push and PR | Pass | [47001540161](https://github.com/techiesreviews/camframe/actions/runs/47001540161), [47001545353](https://github.com/techiesreviews/camframe/actions/runs/47001545353) |
 | checks, PR | Pass | [47001545302](https://github.com/techiesreviews/camframe/actions/runs/47001545302) |
+| Rust app (macOS), PR #77, on `ab17d52` (docs only) | Pass (arm64 and x64) | [47004499193](https://github.com/techiesreviews/camframe/actions/runs/47004499193); arm64: 953, 920, 918, 898, 964, 1010 |
+| Release Rust app, PR #77, on `ab17d52` | Fail (macOS arm64 only) | [47004498832](https://github.com/techiesreviews/camframe/actions/runs/47004498832); arm64: 947, 923, 892, 903, 948, 934; round 1: "Full screen reuses a scaled Compact scene instead of repainting the toolbar and camera" (see below) |
+| Rust app (macOS), PR #77, on `6156798` (docs only) | Pass (arm64 and x64) | [47006186201](https://github.com/techiesreviews/camframe/actions/runs/47006186201); arm64: 992, 901, 917, 906, 925, 951 |
+| Release Rust app, PR #77, on `6156798` | Fail (macOS arm64 and Windows) | [47006186329](https://github.com/techiesreviews/camframe/actions/runs/47006186329); arm64: 920, 897, 900, 884, 922, 900; round 2: the same toolbar failure. Windows: the 0.9.0 (Electron) side of the look comparison timed out waiting for the Style tab of its settings to become visible; no Rust or Windows code changed |
 
 - In every arm64 round the camera filled the corners at the first capture (about 1 s after the click is when the check first looks); no round reached the 2.5 s wait and none gave up (`fullScreenRepaintMs` in `benchmark.json`, no `gaveUpMs`). Every Escape repainted the Compact camera within the check's 400 ms.
 - Before this change the arm64 job failed in all seven runs since `01addc9` (see the release run). The check itself, `rust/scripts/verify-macos.swift`, did not change.
@@ -52,7 +56,8 @@ Mac only (`rust/app/src/mac_overlay.rs`). After a window resize the app used to 
 
 ## Regressions and surprises
 
-- None in CI. The cause of the stalls is inferred (displays replacing the display link on every animation step, most likely leaving no drawable free for one of them), not traced.
+- The toolbar in Full screen sometimes comes late on arm64. In two of the seven arm64 runs of this code (one round in six each), the check moved the pointer to the top of the screen and, 400 ms later, the toolbar was not drawn yet while the camera was live (`fullscreen-toolbar.png` in the `ab17d52` run, `fullscreen-toolbar-round-2.png` in the `6156798` run: blue camera where the dark toolbar belongs). It is not new: the Release Rust app run on `12bef26`, before this change, failed on the same check ([46981163487](https://github.com/techiesreviews/camframe/actions/runs/46981163487)). Showing the toolbar is not a resize, so it gets none of the forced displays above and waits for the display link; the cause is not traced. Every Escape in these runs repainted the Compact camera, and every round filled the corners at the first capture. A Mac try covers it with check 7.
+- The cause of the stalls is inferred (displays replacing the display link on every animation step, most likely leaving no drawable free for one of them), not traced.
 - The Windows downloads have new SHA-256 values although no Windows code changed; the Rust release build is not byte-for-byte reproducible between runs.
 
 ## Release decision
