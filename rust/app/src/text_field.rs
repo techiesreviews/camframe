@@ -56,6 +56,24 @@ fn replace(kind: Kind, text: &mut String, range: Range<usize>, inserted: &str) -
     accepted
 }
 
+/// Input-method composing: replaces `range` (bytes) with what the field accepts of `inserted`, and
+/// returns the new marked range and selection. `selected` is in UTF-16 units of `inserted` as the input
+/// method sent it; it is clamped to what the field actually took, so a filtered-out letter never leaves
+/// the caret off a character boundary.
+fn compose(
+    kind: Kind,
+    text: &mut String,
+    range: Range<usize>,
+    inserted: &str,
+    selected: Option<Range<usize>>,
+) -> (Option<Range<usize>>, Range<usize>) {
+    let taken = replace(kind, text, range.clone(), inserted);
+    let marked = (!taken.is_empty()).then_some(range.start..range.start + taken.len());
+    let end = taken.encode_utf16().count();
+    let selected = selected.unwrap_or(end..end);
+    (marked, range.start + byte_offset(&taken, selected.start)..range.start + byte_offset(&taken, selected.end))
+}
+
 /// The scroll that keeps the caret at `caret` inside a field `width` wide, moving as little as it can,
 /// and never past the end of a line `line` wide.
 fn scroll_for_caret(scroll: f32, caret: f32, line: f32, width: f32) -> f32 {
@@ -218,10 +236,7 @@ impl EntityInputHandler for TextField {
         cx: &mut Context<Self>,
     ) {
         let range = range.map(|r| self.bytes(r)).or(self.marked.clone()).unwrap_or(self.selection.clone());
-        let text = &replace(self.kind, &mut self.text, range.clone(), text);
-        self.marked = (!text.is_empty()).then_some(range.start..range.start + text.len());
-        let selected = selected.unwrap_or(text.encode_utf16().count()..text.encode_utf16().count());
-        self.selection = range.start + byte_offset(text, selected.start)..range.start + byte_offset(text, selected.end);
+        (self.marked, self.selection) = compose(self.kind, &mut self.text, range, text, selected);
         self.changed(window, cx);
     }
     fn bounds_for_range(
@@ -325,18 +340,21 @@ impl Render for TextField {
                         ));
                         let left = bounds.left() - scroll;
                         window.handle_input(&focus, ElementInputHandler::new(bounds, entity.clone()), cx);
-                        if focus.is_focused(window) {
-                            let x = line.x_for_index(selection.start);
-                            let end = line.x_for_index(selection.end);
-                            window.paint_quad(fill(
-                                Bounds::new(
-                                    point(left + x, bounds.top()),
-                                    size((end - x).max(px(1.0)), bounds.size.height),
-                                ),
-                                rgba(0xffffff55),
-                            ));
-                        }
-                        let _ = line.paint(point(left, bounds.top()), px(16.0), TextAlign::Left, None, window, cx);
+                        // Clip to the text area, so a scrolled long name never draws into the field's padding.
+                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                            if focus.is_focused(window) {
+                                let x = line.x_for_index(selection.start);
+                                let end = line.x_for_index(selection.end);
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        point(left + x, bounds.top()),
+                                        size((end - x).max(px(1.0)), bounds.size.height),
+                                    ),
+                                    rgba(0xffffff55),
+                                ));
+                            }
+                            let _ = line.paint(point(left, bounds.top()), px(16.0), TextAlign::Left, None, window, cx);
+                        });
                         entity.update(cx, |this, _| {
                             this.line = Some(line);
                             this.bounds = Some(bounds);
@@ -353,7 +371,25 @@ impl Render for TextField {
 #[cfg(test)]
 mod tests {
     // Named imports: `super::*` brings in gpui's own `test` attribute, which shadows the std one.
-    use super::{Kind, byte_offset, replace, scroll_for_caret};
+    use super::{Kind, byte_offset, compose, replace, scroll_for_caret};
+
+    #[test]
+    fn composing_into_the_color_field_keeps_the_caret_on_a_character() {
+        for (inserted, selected) in [("ｆ", Some(1..1)), ("あい", Some(0..2)), ("ｆ", None), ("éa", Some(2..2))] {
+            let mut text = String::from("#ab");
+            let (marked, selection) = compose(Kind::HexColor, &mut text, 1..1, inserted, selected.clone());
+            assert!(text.is_char_boundary(selection.start) && text.is_char_boundary(selection.end), "{inserted:?}");
+            assert!(selection.start <= selection.end && selection.end <= text.len(), "{inserted:?}");
+            if inserted == "éa" {
+                assert_eq!((text.as_str(), marked), ("#aab", Some(1..2)));
+            } else {
+                assert_eq!((text.as_str(), marked), ("#ab", None), "{inserted:?}");
+            }
+        }
+        let mut name = String::from("ab");
+        let (marked, selection) = compose(Kind::Text, &mut name, 1..1, "あい", Some(1..1));
+        assert_eq!((name.as_str(), marked, selection), ("aあいb", Some(1..7), 4..4));
+    }
 
     fn boundaries(text: &str) -> Vec<usize> {
         text.char_indices().map(|(i, _)| i).chain([text.len()]).collect()

@@ -621,6 +621,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "camframe-core",
+ "dirs",
  "global-hotkey",
  "gpui-pre",
  "gpui-pre-platform",
