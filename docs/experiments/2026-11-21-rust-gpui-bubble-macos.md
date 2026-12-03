@@ -218,3 +218,32 @@ diagnostic counters/timers and direct `log` dependency while retaining variant G
 code. New ARM runs use the existing stale-frame assertions and captures, without the four
 trace readings. This cleanup does not settle the virtual-runner cause. Native checks remain
 pending at write time; PR #72 stays open for Lex's main-PC check and release decision.
+
+### 2026-12-03: variant H, the first display waits for the move to settle
+
+With Reduce Motion off, the animated switch to Full screen and back resizes the window on every
+display frame for 280 ms, and variant G forced one display per step: about 17 per switch. Each
+forced display detaches GPUI's display link, waits for a free drawable (up to the one-second
+timeout variant G added) and attaches a new link. From `01addc9` the Mac ARM job failed in all
+seven runs: most rounds repainted at the first capture, but one round in a run or two stalled
+for a second or more with the window already at its new size and the old picture in it, or did
+not repaint the Compact camera within 400 ms of Escape (run links in
+[the release run](../verification/runs/2026-12-02-rust-v0.1.0-release.md)). A one-second stall
+matches that timeout: with so many links replaced in a row, one display most likely found no
+drawable free.
+
+Variant H (`c251e3b`) keeps variant G's display, transaction commit and timeout but does not
+display at once after a resize. The first display comes 40 ms after the resize, then 150 ms and
+500 ms as before, and the next resize of a running animation (one or two frames later)
+supersedes it, so an animation draws through the display link and only its last step is
+displayed. Compile-time checks keep the times rising and the first one between two frames at
+60 Hz and 50 ms, well inside the 400 ms the Escape check allows.
+
+Result: Mac ARM passed in all three runs on `c251e3b` (push, PR and the release workflow): all
+18 Full screen rounds repainted at the first capture, 881 to 1028 ms after the click, and every
+Escape repainted the Compact camera. Details in
+[the 2026-12-03 run](../verification/runs/2026-12-03-rust-mac-repaint-after-move.md).
+
+Status: retained. The cause is still inferred, not traced: three green runs against seven red
+ones is strong evidence that the per-step displays caused the stalls, not proof of the drawable
+reading. No person has checked it on a real Mac (check 7 in the No-go run).
