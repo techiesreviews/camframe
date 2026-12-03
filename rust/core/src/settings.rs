@@ -394,7 +394,8 @@ impl SceneSettings {
     }
 }
 
-fn is_hex_colour(text: &str) -> bool {
+/// `#` and exactly six hex digits, the only colour form saved settings take (as in 0.9.0).
+pub fn is_hex_colour(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
 }
