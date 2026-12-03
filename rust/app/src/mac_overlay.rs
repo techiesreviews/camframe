@@ -248,6 +248,41 @@ fn superseded(resize: u64, key: usize) -> bool {
     RESIZES.load(Ordering::Relaxed) != resize || PENDING_BOUNDS.with(|pending| pending.borrow().contains_key(&key))
 }
 
+/// Shows a change of the window's own picture that came without a resize, such as the Full screen
+/// toolbar appearing or hiding, by displaying the window at the same times as after a move.
+///
+/// On Apple Silicon CI the Full screen toolbar was sometimes still missing 400 ms after the
+/// pointer reached it (five runs in twelve), with the window asking for a frame; the same display
+/// link stall as in `SHOW_AGAIN_AFTER_MS`, inferred, not traced. A resize that starts meanwhile
+/// shows its own picture, so this stops then.
+pub fn show_soon(window: &Window, cx: &mut gpui::App) {
+    let Some(ns_window) = ns_window_of(window) else { return };
+    // SAFETY: the live GPUI view gpui_view_of just read; retained for the queued task.
+    let Some(gpui_view) = gpui_view_of(window).and_then(|view| unsafe { Retained::retain(view) }) else { return };
+    let key = ns_window as usize;
+    let resize = RESIZES.load(Ordering::Relaxed);
+    let handle = Window::window_handle(window);
+    let mut async_cx = cx.to_async();
+    cx.foreground_executor()
+        .spawn(async move {
+            let mut waited_ms = 0;
+            for after_ms in SHOW_AGAIN_AFTER_MS {
+                async_cx.background_executor().timer(Duration::from_millis(after_ms - waited_ms)).await;
+                waited_ms = after_ms;
+                if superseded(resize, key) {
+                    return;
+                }
+                if handle.update(&mut async_cx, |_, window, _| window.refresh()).is_err() {
+                    continue;
+                }
+                if !display_now(&gpui_view) {
+                    return;
+                }
+            }
+        })
+        .detach();
+}
+
 /// Draws the window's GPUI scene now and puts it on screen together with the window's current
 /// frame. Returns false when GPUI's view has no layer left.
 ///
