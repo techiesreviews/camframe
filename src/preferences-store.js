@@ -14,12 +14,21 @@ let sequence = 0
 // purpose starts fresh even when a last good copy is left.
 export function createPreferencesStore(path, fs = nodeFs, platform = process.platform) {
   const lastGoodPath = `${path.replace(/\.json$/, '')}.last-good.json`
+  let sessionReadError
+  let loadOutcome
+
+  // Diagnostics contain only classifications and OS codes, never text, paths or error messages.
+  function outcomeFor(file) {
+    if (file.missing) return Object.freeze({ status: 'missing' })
+    if (file.error) return Object.freeze({ status: 'unreadable', code: file.error.code ?? null })
+    return Object.freeze({ status: isDocument(file.text) ? 'valid' : 'damaged' })
+  }
 
   function load(file) {
     try {
       return { text: fs.readFileSync(file, 'utf8') }
     } catch (error) {
-      return { missing: error?.code === 'ENOENT' }
+      return { missing: error?.code === 'ENOENT', error }
     }
   }
 
@@ -85,18 +94,36 @@ export function createPreferencesStore(path, fs = nodeFs, platform = process.pla
   }
 
   return {
+    get loadOutcome() { return loadOutcome },
     // The text to load: `preferences.json` when it is complete, else the last good copy when that
     // is, else whatever `preferences.json` held (`preferencesFromDocument` falls back to defaults).
     // Undefined when there is no `preferences.json`.
     read() {
       const current = load(path)
-      if (current.missing) return undefined
-      if (isDocument(current.text)) return current.text
+      const primary = outcomeFor(current)
+      if (current.missing) {
+        loadOutcome = Object.freeze({ source: 'defaults', primary, backup: null })
+        return undefined
+      }
+      // This session loaded fallback settings. Even if access returns before quit, saving them
+      // would hide the original Scenes again. A new store on restart can load the original.
+      if (current.error) sessionReadError = current.error
+      if (primary.status === 'valid') {
+        loadOutcome = Object.freeze({ source: 'primary', primary, backup: null })
+        return current.text
+      }
       const lastGood = load(lastGoodPath)
-      return isDocument(lastGood.text) ? lastGood.text : current.text
+      const backup = outcomeFor(lastGood)
+      const recovered = backup.status === 'valid'
+      loadOutcome = Object.freeze({ source: recovered ? 'backup' : 'defaults', primary, backup })
+      return recovered ? lastGood.text : current.text
     },
     write(text) {
+      if (sessionReadError) throw sessionReadError
       const current = load(path)
+      // An unreadable file may still contain the only saved Scenes. Keep it in place until a
+      // later save can read it; even a successful rename or Windows in-place write would lose it.
+      if (current.error && !current.missing) throw current.error
       if (isDocument(current.text) && current.text !== text) {
         try {
           replace(lastGoodPath, current.text)

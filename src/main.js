@@ -44,7 +44,12 @@ if (!app.isPackaged && process.env.CAMFRAME_E2E === '1' && isAbsolute(integratio
   }
   app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
 }
-const openPreferencesStore = () => createPreferencesStore(join(app.getPath('userData'), 'preferences.json'))
+let preferencesStore
+const openPreferencesStore = () => preferencesStore ??= createPreferencesStore(join(app.getPath('userData'), 'preferences.json'))
+
+export function preferencesLoadOutcome() {
+  return preferencesStore?.loadOutcome
+}
 
 let overlayWindow
 let overlayGeometry
@@ -70,6 +75,7 @@ function sceneSessionWith(startSettings) {
 
 function loadSettings() {
   const documentText = openPreferencesStore().read()
+  console.info('CamFrame: Preferences load:', preferencesLoadOutcome())
   sceneSession = sceneSessionWith(preferencesFromDocument(documentText))
   // Start at login is gone (ADR 0037): a packaged build that registered it turns it off once.
   if (app.isPackaged && legacyLaunchAtLogin(documentText)) app.setLoginItemSettings({ openAtLogin: false })
@@ -77,9 +83,15 @@ function loadSettings() {
 
 function saveSettings() {
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
+  saveTimer = setTimeout(writeSettings, 120)
+}
+
+function writeSettings() {
+  try {
     openPreferencesStore().write(JSON.stringify(settings(), null, 2))
-  }, 120)
+  } catch (error) {
+    console.error('CamFrame: could not save Preferences:', error)
+  }
 }
 
 // Where each Scene's camera opens on its display, for the Scenes tab tiles (ADR 0037): fitted to the
@@ -460,7 +472,7 @@ app.on('before-quit', () => {
   overlayGeometry?.stopDrag()
   overlayGeometry?.stopResize()
   clearTimeout(saveTimer)
-  openPreferencesStore().write(JSON.stringify(settings(), null, 2))
+  writeSettings()
 })
 
 app.on('will-quit', () => globalShortcut.unregisterAll())

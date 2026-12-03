@@ -23,6 +23,46 @@ function document(sceneName) {
   )
 }
 
+for (const primary of ['missing', 'valid', 'damaged', 'EACCES', 'EIO']) {
+  for (const backup of ['missing', 'valid', 'damaged', 'EACCES']) {
+    test(`load outcome keeps ${primary} primary and ${backup} backup reasons without settings`, () => {
+      const directory = folder()
+      const path = join(directory, 'preferences.json')
+      const lastGood = join(directory, 'preferences.last-good.json')
+      const original = primary === 'damaged' ? '{private-primary' : document('Private primary Scene')
+      const spare = backup === 'damaged' ? '{private-backup' : document('Private backup Scene')
+      if (primary !== 'missing') writeFileSync(path, original)
+      if (backup !== 'missing') writeFileSync(lastGood, spare)
+      const recording = {
+        ...fs,
+        readFileSync(file, ...rest) {
+          const code = file === path ? primary : backup
+          if (code.startsWith('E')) throw Object.assign(new Error('private contents and path'), { code })
+          return fs.readFileSync(file, ...rest)
+        },
+      }
+      const store = createPreferencesStore(path, recording)
+      const text = store.read()
+      const triedBackup = !['missing', 'valid'].includes(primary)
+      const source = primary === 'valid' ? 'primary' : triedBackup && backup === 'valid' ? 'backup' : 'defaults'
+      const status = (value) => value.startsWith('E') ? { status: 'unreadable', code: value } : { status: value }
+      const expected = { source, primary: status(primary), backup: triedBackup ? status(backup) : null }
+      assert.deepEqual(store.loadOutcome, expected)
+      assert.equal(text, primary === 'missing' ? undefined : source === 'backup' ? spare : primary.startsWith('E') ? undefined : original)
+      if (source !== 'defaults') {
+        assert.equal(preferencesFromDocument(text).presets[0].name, source === 'backup' ? 'Private backup Scene' : 'Private primary Scene')
+      }
+      assert.doesNotMatch(JSON.stringify(store.loadOutcome), /private|presets|preferences\.json/i)
+      assert.throws(() => { store.loadOutcome.primary.status = 'changed' }, TypeError)
+      // Saving must not erase the startup reason, including the unreadable-session guard.
+      if (primary.startsWith('E')) assert.throws(() => store.write(document('After')), { code: primary })
+      else store.write(document('After'))
+      assert.deepEqual(store.loadOutcome, expected)
+      fs.rmSync(directory, { recursive: true, force: true })
+    })
+  }
+}
+
 test('a broken preferences.json loads the last good copy quietly, so saved Scenes survive', () => {
   const directory = folder()
   const path = join(directory, 'preferences.json')
@@ -177,10 +217,77 @@ test('an unreadable preferences.json loads the last good copy, and with no copy 
   store.write(document('Newer'))
   assert.equal(createPreferencesStore(path, locked).read(), document('Kept'))
 
-  // Saving while preferences.json is unreadable leaves the last good copy alone.
-  createPreferencesStore(path, locked).write(document('Third'))
+  // Saving while preferences.json is unreadable leaves both files alone.
+  assert.throws(() => createPreferencesStore(path, locked).write(document('Third')), { code: 'EACCES' })
   assert.equal(readFileSync(join(directory, 'preferences.last-good.json'), 'utf8'), document('Kept'))
-  assert.equal(readFileSync(path, 'utf8'), document('Third'))
+  assert.equal(readFileSync(path, 'utf8'), document('Newer'))
+})
+
+for (const code of ['EACCES', 'EIO']) {
+  for (const spare of ['missing', 'broken', 'good']) {
+    for (const blockedRename of [false, true]) {
+      test(`automatic saves keep an unreadable original (${code}, ${spare} spare, rename blocked: ${blockedRename})`, () => {
+        const directory = folder()
+        const path = join(directory, 'preferences.json')
+        const lastGood = join(directory, 'preferences.last-good.json')
+        const original = document('Saved Interview')
+        writeFileSync(path, original)
+        const spareText = spare === 'good' ? document('Older Interview') : '{broken'
+        if (spare !== 'missing') writeFileSync(lastGood, spareText)
+        let unreadable = true
+        const store = createPreferencesStore(path, {
+          ...fs,
+          readFileSync: (file, ...rest) => {
+            if (file === path && unreadable) throw Object.assign(new Error('cannot read'), { code })
+            return fs.readFileSync(file, ...rest)
+          },
+          renameSync: (from, to) => {
+            if (to === path && blockedRename) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+            return fs.renameSync(from, to)
+          },
+        }, 'win32')
+        const loaded = preferencesFromDocument(store.read())
+        assert.deepEqual(loaded.presets.map((scene) => scene.name),
+          spare === 'good' ? ['Older Interview'] : ['Small bottom', 'Big right'])
+
+        // The same write serves the debounce and quit paths. Neither may replace unreadable bytes.
+        for (let save = 0; save < 2; save += 1) {
+          assert.throws(() => store.write(JSON.stringify(loaded)), { code })
+          assert.equal(readFileSync(path, 'utf8'), original)
+          assert.equal(existsSync(lastGood), spare !== 'missing')
+          if (spare !== 'missing') assert.equal(readFileSync(lastGood, 'utf8'), spareText)
+          assert.deepEqual(temporaryFiles(directory), [])
+        }
+
+        unreadable = false
+        assert.equal(store.read(), original, 'restoring access recovers the saved Scene')
+        assert.throws(() => store.write(document('Later change')), { code }, 'a fallback session stays read-only')
+        assert.equal(readFileSync(path, 'utf8'), original)
+        createPreferencesStore(path).write(document('Later change'))
+        assert.equal(readFileSync(lastGood, 'utf8'), original, 'later saves keep the readable original')
+      })
+    }
+  }
+}
+
+test('access restored before the first automatic save does not replace Scenes with startup defaults', () => {
+  const directory = folder()
+  const path = join(directory, 'preferences.json')
+  const original = document('Saved Interview')
+  writeFileSync(path, original)
+  let unreadable = true
+  const store = createPreferencesStore(path, {
+    ...fs,
+    readFileSync: (file, ...rest) => {
+      if (file === path && unreadable) throw Object.assign(new Error('cannot read'), { code: 'EIO' })
+      return fs.readFileSync(file, ...rest)
+    },
+  })
+  const loaded = preferencesFromDocument(store.read())
+  unreadable = false
+  assert.throws(() => store.write(JSON.stringify(loaded)), { code: 'EIO' })
+  assert.equal(readFileSync(path, 'utf8'), original)
+  assert.deepEqual(preferencesFromDocument(createPreferencesStore(path).read()).presets.map((scene) => scene.name), ['Saved Interview'])
 })
 
 test('each save keeps the previous complete file as the last good copy', () => {

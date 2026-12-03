@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { createServer, request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -812,5 +812,102 @@ test('real Electron: a cut-off preferences.json opens with the last good copy, a
     if (resolve(userDataDirectory).startsWith(expectedPrefix)) {
       await rm(userDataDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })
     }
+  }
+})
+
+test('real Electron: startup records load reasons without settings contents', async () => {
+  for (const primary of ['missing', 'damaged', 'unreadable']) {
+    for (const backup of [false, true]) {
+      const directory = await mkdtemp(join(tmpdir(), 'camframe-load-outcome-'))
+      const path = join(directory, 'preferences.json')
+      if (primary === 'damaged') await writeFile(path, '{Private primary Scene')
+      if (primary === 'unreadable') await mkdir(path)
+      if (backup) await writeFile(join(directory, 'preferences.last-good.json'), JSON.stringify({
+        schemaVersion: 15,
+        completedOnboardingVersion: 1,
+        presets: [{ id: 'private', name: 'Private backup Scene', settings: { size: 350 } }],
+      }))
+      let application
+      try {
+        application = await launchCamFrame(directory)
+        const page = await application.firstWindow()
+        await page.locator('#overlay').waitFor({ state: 'visible' })
+        const state = await page.evaluate(() => window.camFrame.getState())
+        const recovered = primary !== 'missing' && backup
+        assert.equal(state.presets[0].name, recovered ? 'Private backup Scene' : 'Small bottom')
+        const outcome = await application.evaluate((_, path) => {
+          const main = process.getBuiltinModule('node:module').createRequire(path)(path)
+          return main.preferencesLoadOutcome()
+        }, join(projectRoot, 'src/main.js'))
+        assert.equal(outcome.source, recovered ? 'backup' : 'defaults')
+        assert.equal(outcome.primary.status, primary)
+        if (primary === 'unreadable') assert.match(outcome.primary.code, /^E[A-Z]+$/)
+        assert.doesNotMatch(JSON.stringify(outcome), /Private|presets|preferences\.json/)
+        assert.equal(Object.hasOwn(state, 'loadOutcome'), false, 'diagnostics stay out of renderer settings')
+      } finally {
+        await application?.close().catch(() => {})
+        await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })
+      }
+    }
+  }
+})
+
+test('real Electron: unreadable Preferences survive debounced saves and quit without an error dialog', {
+  skip: process.platform === 'win32' ? 'Unix read permissions; Windows rename failures are covered by the store suite' : false,
+}, async () => {
+  const userDataDirectory = await mkdtemp(join(tmpdir(), 'camframe-electron-smoke-'))
+  const path = join(userDataDirectory, 'preferences.json')
+  const original = JSON.stringify({
+    schemaVersion: 15,
+    completedOnboardingVersion: 1,
+    size: 412,
+    presets: [{ id: 'saved', name: 'Saved Interview', settings: { size: 412 } }],
+  })
+  await writeFile(path, original)
+  const { mode } = await stat(path)
+  await chmod(path, 0o000)
+  let application
+  let saveOutput = ''
+  try {
+    await assert.rejects(readFile(path), { code: 'EACCES' })
+    application = await launchCamFrame(userDataDirectory)
+    application.process().stderr.on('data', (chunk) => { saveOutput += chunk.toString() })
+    // An uncaught timer error opens Electron's native error dialog. Capture calls without showing it.
+    await application.evaluate(({ app, dialog }) => {
+      const errors = []
+      dialog.showErrorBox = (title, message) => errors.push({ title, message })
+      globalThis.preferencesSaveErrors = errors
+      globalThis.preferencesSaveLogs = []
+      const log = console.error
+      console.error = (...args) => {
+        globalThis.preferencesSaveLogs.push({ message: args[0], code: args[1]?.code })
+        log(...args, app.isQuitting ? 'preferences-quit-save' : '')
+      }
+    })
+    const page = await application.firstWindow()
+    await page.locator('#overlay').waitFor({ state: 'visible' })
+    await page.evaluate(() => window.camFrame.updateState({ size: 340 }))
+    await page.waitForTimeout(350)
+    assert.deepEqual(await application.evaluate(() => globalThis.preferencesSaveErrors), [])
+    assert.ok(await application.evaluate(() => globalThis.preferencesSaveLogs.some(
+      (entry) => String(entry.message).includes('could not save Preferences') && entry.code === 'EACCES',
+    )), 'the debounced save was tried and refused')
+    await chmod(path, mode)
+    assert.equal(await readFile(path, 'utf8'), original, 'debounced saves keep the original')
+
+    saveOutput = ''
+    await application.close()
+    application = undefined
+    assert.match(saveOutput, /could not save Preferences:[\s\S]*EACCES[\s\S]*preferences-quit-save/, 'quit tried and refused a save after access returned')
+    assert.equal(await readFile(path, 'utf8'), original, 'the fallback session keeps the original after access returns')
+
+    application = await launchCamFrame(userDataDirectory)
+    const restored = await (await application.firstWindow()).evaluate(() => window.camFrame.getState())
+    assert.equal(restored.size, 412)
+    assert.deepEqual(restored.presets.map((scene) => scene.name), ['Saved Interview'])
+  } finally {
+    await chmod(path, mode).catch(() => {})
+    await application?.close().catch(() => {})
+    await rm(userDataDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })
   }
 })
