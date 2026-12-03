@@ -116,7 +116,7 @@ jobs:
         run: scripts/agents/kit parity verification-parity verification-windows
 
       - name: Upload side-by-side comparisons
-        if: always()
+        if: always() && hashFiles('verification-parity/*.png') != ''
         uses: actions/upload-artifact@v7
         with:
           name: camframe-parity-windows
