@@ -58,8 +58,8 @@ fn replace(kind: Kind, text: &mut String, range: Range<usize>, inserted: &str) -
 
 /// Input-method composing: replaces `range` (bytes) with what the field accepts of `inserted`, and
 /// returns the new marked range and selection. `selected` is in UTF-16 units of `inserted` as the input
-/// method sent it; it is clamped to what the field actually took, so a filtered-out letter never leaves
-/// the caret off a character boundary.
+/// method sent it; it is clamped to what the field actually took (a clamp, not a remap: a filtered-out
+/// letter before the caret moves it later), so the caret is never off a character boundary.
 fn compose(
     kind: Kind,
     text: &mut String,
