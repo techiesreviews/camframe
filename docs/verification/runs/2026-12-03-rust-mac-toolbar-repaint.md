@@ -32,7 +32,7 @@ The next commit removes `show_soon` and returns the three files to `6000e78`, so
 
 | ID | Result | Observation/evidence |
 | --- | --- | --- |
-| 7. Full screen and back on a person's Mac show the live camera straight away | Not run | still waits for Lex (see the No-go run) |
+| 7. Full screen and back on a person's Mac show the live camera straight away | Not run | still waits for Lex (see the No-go run). Later: Lex accepted it on 2026-12-03, see `2026-12-03-rust-v0.1.0-go.md` |
 
 ## Regressions and surprises
 
@@ -43,6 +43,6 @@ The next commit removes `show_soon` and returns the three files to `6000e78`, so
 ## Release decision
 
 - **Decision:** Documentation baseline only
-- **Reason:** a rejected attempt at a CI check, undone; the release stays No-go until Lex accepts checks 1 to 7 by name (`2026-12-02-rust-v0.1.0-no-go.md`)
+- **Reason:** a rejected attempt at a CI check, undone; the release stays No-go until Lex accepts checks 1 to 7 by name (`2026-12-02-rust-v0.1.0-no-go.md`). Later: Lex accepted checks 1 to 7 on 2026-12-03, and the release is Go (`2026-12-03-rust-v0.1.0-go.md`)
 - **Known exceptions accepted by:** none added
 - **Follow-ups:** the lead decides whether to accept the late toolbar as a known CI failure, try fewer forced displays after a move, or trace it on a Mac; Lex tries the Mac build (check 7)

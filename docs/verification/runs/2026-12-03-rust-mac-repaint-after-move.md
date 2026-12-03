@@ -57,7 +57,7 @@ Mac only (`rust/app/src/mac_overlay.rs`). After a window resize the app used to 
 
 | ID | Result | Observation/evidence |
 | --- | --- | --- |
-| 7. Full screen and back on a person's Mac show the live camera straight away | Not run | CI only, above; still waits for Lex (see the No-go run) |
+| 7. Full screen and back on a person's Mac show the live camera straight away | Not run | CI only, above; still waits for Lex (see the No-go run). Later: Lex accepted it on 2026-12-03, see `2026-12-03-rust-v0.1.0-go.md` |
 
 ## Regressions and surprises
 
@@ -68,6 +68,6 @@ Mac only (`rust/app/src/mac_overlay.rs`). After a window resize the app used to 
 ## Release decision
 
 - **Decision:** Documentation baseline only
-- **Reason:** a fix and its CI evidence for check 7; the release stays No-go until Lex accepts checks 1 to 7 by name (`2026-12-02-rust-v0.1.0-no-go.md`)
+- **Reason:** a fix and its CI evidence for check 7; the release stays No-go until Lex accepts checks 1 to 7 by name (`2026-12-02-rust-v0.1.0-no-go.md`). Later: Lex accepted checks 1 to 7 on 2026-12-03, and the release is Go (`2026-12-03-rust-v0.1.0-go.md`)
 - **Known exceptions accepted by:** none added
 - **Follow-ups:** Lex tries the new Mac build, switching to Full screen and back with Escape (check 7)
