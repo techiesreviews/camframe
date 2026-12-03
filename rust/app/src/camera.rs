@@ -1,8 +1,8 @@
 //! Native webcam capture + BGRA conversion for GPUI (`nokhwa` native backend + pure-Rust `zune-jpeg`).
 //!
 //! One thread reads camera frames as fast as the camera sends them; a second thread decodes only
-//! the newest one and publishes it, so neither the camera driver nor the UI queues stale video
-//! frames (TOOLS-523). Also includes a deterministic `--demo-pattern` source for camera-less CI
+//! the newest one and publishes it, so a slow decode no longer holds up the camera reads and the UI
+//! never queues old frames (TOOLS-523). Also includes a deterministic `--demo-pattern` source for camera-less CI
 //! verification.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -305,6 +305,11 @@ impl FrameHandoff {
         }
     }
 
+    /// Drops a frame not decoded yet, when the camera it came from is stopped or switched.
+    fn discard(&self) {
+        lock_unpoisoned(&self.state).0 = None;
+    }
+
     /// Ends reading; the decoding thread finishes after the frame it still has.
     fn close(&self) {
         lock_unpoisoned(&self.state).1 = true;
@@ -325,8 +330,19 @@ impl FrameHandoff {
     }
 }
 
+/// Closes the handoff when reading ends, also when the reading thread panics, so the decoding
+/// thread never waits forever and quitting cannot hang.
+struct CloseOnDrop<'a>(&'a FrameHandoff);
+
+impl Drop for CloseOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 /// Decodes one camera frame, frames it for the camera surface and shows it. A frame that cannot be
-/// decoded counts towards giving up on the camera.
+/// decoded counts towards giving up on the camera. At the limit the message shows at once; the
+/// reading thread stops the camera after its next read.
 fn decode_and_show(frame: Buffer, handoff: &FrameHandoff, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
     let res = frame.resolution();
     match decode_to_bgra(frame.source_frame_format(), frame.buffer(), res.width(), res.height()) {
@@ -335,7 +351,12 @@ fn decode_and_show(frame: Buffer, handoff: &FrameHandoff, slot: &CameraSlot, wak
             let view = lock_unpoisoned(&slot.view).unwrap_or_default();
             publish_frame(slot, wake, cover_resample(&decoded, view));
         }
-        None => handoff.count_bad_frame(),
+        None => {
+            handoff.count_bad_frame();
+            if handoff.too_many_bad_frames() {
+                camera_unavailable(slot, wake, CAMERA_FAILED_MESSAGE);
+            }
+        }
     }
 }
 
@@ -384,8 +405,8 @@ fn run_webcam_loop(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::S
         if decoder.is_err() {
             return camera_unavailable(slot, wake, CAMERA_FAILED_MESSAGE);
         }
+        let _close = CloseOnDrop(&handoff);
         read_camera_frames(stop, slot, wake, &handoff);
-        handoff.close();
     });
 }
 
@@ -421,6 +442,7 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
                     if let Some(mut disconnected) = camera.take() {
                         let _ = disconnected.stop_stream();
                     }
+                    handoff.discard();
                     applied = None;
                 }
             } else if let Err(message) = scan {
@@ -471,11 +493,13 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
                 } else {
                     last_working_resolution = pending.resolution;
                 }
+                handoff.discard();
                 applied = Some(pending.clone());
             } else {
                 if let Some(mut previous) = camera.take() {
                     let _ = previous.stop_stream();
                 }
+                handoff.discard();
                 let info = match choose_device(seen_inventory, &devices, &pending) {
                     DeviceChoice::Device(index) => devices.get(index),
                     _ => None,
@@ -524,6 +548,7 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
                 if let Some(mut failed) = camera.take() {
                     let _ = failed.stop_stream();
                 }
+                handoff.discard();
                 applied = None;
                 changed_at = Instant::now() + Duration::from_secs(1);
             }
@@ -1025,8 +1050,14 @@ mod tests {
             decode_and_show(bad.clone(), &handoff, &slot, &wake);
             assert!(!handoff.too_many_bad_frames());
         }
+        assert!(lock_unpoisoned(&slot.status).is_none());
         decode_and_show(bad, &handoff, &slot, &wake);
         assert!(handoff.too_many_bad_frames(), "the limit is reached on the last allowed bad frame");
+        // The message shows at once, even if the camera then stops sending and the reading thread
+        // stays waiting for a frame.
+        assert!(
+            matches!(lock_unpoisoned(&slot.status).as_ref(), Some(CameraStatus::Unavailable(message)) if message == CAMERA_FAILED_MESSAGE)
+        );
         decode_and_show(gray_buffer(50), &handoff, &slot, &wake);
         assert!(!handoff.too_many_bad_frames(), "a good frame starts the count again");
     }
@@ -1047,6 +1078,33 @@ mod tests {
             let (first, second) = decoder.join().expect("the decoder finished");
             assert_eq!(first.expect("the new frame arrived").buffer(), &[70; 4]);
             assert!(second.is_none(), "close ends a decoder that is waiting");
+        });
+    }
+
+    #[test]
+    fn a_frame_from_the_previous_camera_is_dropped_on_a_switch() {
+        let slot = CameraSlot::default();
+        let (wake, _woken) = async_channel::unbounded();
+        let handoff = FrameHandoff::default();
+        handoff.put(gray_buffer(10));
+        handoff.discard();
+        handoff.close();
+        decode_newest_frames(&handoff, &slot, &wake);
+        assert!(lock_unpoisoned(&slot.frame).is_none(), "the old camera's last frame is not shown");
+    }
+
+    #[test]
+    fn a_reading_thread_that_panics_still_ends_the_decoder() {
+        // Without this, a panic while reading would leave the decoder waiting and quitting would hang.
+        let handoff = FrameHandoff::default();
+        std::thread::scope(|scope| {
+            let decoder = scope.spawn(|| handoff.take());
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _close = CloseOnDrop(&handoff);
+                panic!("reading failed");
+            }));
+            assert!(read.is_err());
+            assert!(decoder.join().expect("the decoder finished").is_none());
         });
     }
 

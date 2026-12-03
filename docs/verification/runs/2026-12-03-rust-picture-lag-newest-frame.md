@@ -9,7 +9,7 @@
 
 ## What changed
 
-`rust/app/src/camera.rs`: the capture thread now only opens, switches and reads the camera, and hands each frame to a one-frame `FrameHandoff`. A new frame replaces one that was not decoded yet. A decode thread (`camframe-decode`, scoped inside `run_webcam_loop`) decodes, frames and shows the newest frame. Frames that cannot be decoded are counted on the handoff; 30 in a row make the capture thread give up with the same message as before. Before, one thread did all of this per frame, so frames waited in the camera driver whenever the work took longer than one frame time.
+`rust/app/src/camera.rs`: the capture thread now only opens, switches and reads the camera, and hands each frame to a one-frame `FrameHandoff`. A new frame replaces one that was not decoded yet. A decode thread (`camframe-decode`, scoped inside `run_webcam_loop`) decodes, frames and shows the newest frame. Frames that cannot be decoded are counted on the handoff; at 30 in a row the same message as before shows at once, and the capture thread stops the camera after its next read. A frame waiting in the handoff is dropped when its camera is stopped or switched, and a guard closes the handoff even if the capture thread panics. Before, one thread did all of this per frame, so frames waited in the camera driver whenever the work took longer than one frame time.
 
 ## Automated checks
 
@@ -17,7 +17,9 @@
 | --- | --- | --- | --- |
 | `kit doctor` | Pass | 12/12 checks | after `npm ci` in the worktree |
 | New tests before the change | Fail (as expected) | compile errors | `FrameHandoff`, `decode_newest_frames` did not exist yet |
-| `kit rust` (cargo fmt, cargo test, clippy `-D warnings`) | Pass | camframe-rust 32 passed, 1 ignored; check-panel-text 1 passed | after the review fixes; the ignored test is the timing probe |
+| `kit rust` (cargo fmt, cargo test, clippy `-D warnings`) | Pass | camframe-rust 34 passed, 1 ignored; check-panel-text 1 passed | after the second-look fixes; the ignored test is the timing probe |
+| `git diff --check origin/dev...HEAD` | Pass | no output | whitespace check |
+| Queue model in the experiment file (`python3 model.py`) | Ran | six rows | prints the experiment's results table exactly |
 | `kit unit --affected` | Pass | none affected | the JavaScript tests do not cover the Rust app |
 | `cargo test --release -p camframe-rust frame_work_timing -- --ignored --nocapture` | Ran | p50 over 30 runs | numbers in the experiment file |
 
@@ -25,8 +27,10 @@ New unit tests in `camera.rs`:
 
 - `the_frame_handoff_keeps_only_the_newest_frame`
 - `decoding_skips_frames_that_a_newer_frame_replaced`
-- `bad_frames_in_a_row_make_the_camera_give_up_and_a_good_frame_resets_the_count`
+- `bad_frames_in_a_row_make_the_camera_give_up_and_a_good_frame_resets_the_count` (since the second look it also checks that the message shows at the 30th bad frame)
 - `a_waiting_decoder_wakes_for_a_new_frame_and_for_close` (added after review; it guards against a hang on quit)
+- `a_frame_from_the_previous_camera_is_dropped_on_a_switch` (added after the second look)
+- `a_reading_thread_that_panics_still_ends_the_decoder` (added after the second look)
 - `the_reading_thread_gives_up_on_read_errors_or_on_too_many_bad_frames` (added after review; tests `judge_read`, the reading thread's decision taken out of the loop)
 
 ## Manual checks
@@ -39,5 +43,5 @@ New unit tests in `camera.rs`:
 
 ## Regressions and surprises
 
-- Not seen in the checks above. Risk to watch on hardware: one extra thread per camera session, and on a camera switch the old camera's last frame may show for one more frame.
+- Not seen in the checks above. Risk to watch on hardware: one extra thread per camera session. A frame waiting when the camera is switched is dropped; only a frame already being decoded at that moment can still show, before the new camera's first frame.
 - The lag the code can cause makes the picture late, so the sound seems early. If the clap test shows the sound itself late, the cause is outside CamFrame (for example an OBS audio sync offset).
