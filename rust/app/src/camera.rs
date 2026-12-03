@@ -1,18 +1,20 @@
 //! Native webcam capture + BGRA conversion for GPUI (`nokhwa` native backend + pure-Rust `zune-jpeg`).
 //!
-//! Runs on a dedicated OS thread and publishes only the latest frame, so the UI never queues stale
-//! video frames. Also includes a deterministic `--demo-pattern` source for camera-less CI verification.
+//! One thread reads camera frames as fast as the camera sends them; a second thread decodes only
+//! the newest one and publishes it, so neither the camera driver nor the UI queues stale video
+//! frames (TOOLS-523). Also includes a deterministic `--demo-pattern` source for camera-less CI
+//! verification.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use camframe_core::framing::visible_source_rect;
 use camframe_core::settings::{CameraPosition, Resolution};
 
-use nokhwa::Camera;
 use nokhwa::utils::{ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType};
+use nokhwa::{Buffer, Camera};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -269,9 +271,98 @@ fn camera_unavailable(slot: &CameraSlot, wake: &async_channel::Sender<()>, messa
     publish_status(slot, wake, CameraStatus::Unavailable(message.into()));
 }
 
-/// Streams the first camera until `stop` is set. When the camera cannot start, or stops sending
-/// usable frames, the status shows why.
+/// Passes camera frames from the reading thread to the decoding thread. It holds one frame: a new
+/// frame replaces one that was not decoded yet, so a slow decode skips frames instead of falling
+/// behind. If frames waited in the camera driver instead, the picture would show up to a few
+/// hundred milliseconds late and lag behind the sound in streams and recordings (TOOLS-523).
+#[derive(Default)]
+struct FrameHandoff {
+    /// The newest frame not decoded yet, and whether reading has ended.
+    state: Mutex<(Option<Buffer>, bool)>,
+    ready: Condvar,
+    /// Decoded frames in a row that could not be decoded.
+    bad_frames: AtomicU32,
+}
+
+impl FrameHandoff {
+    /// Offers a new frame, replacing any frame not decoded yet.
+    fn put(&self, frame: Buffer) {
+        lock_unpoisoned(&self.state).0 = Some(frame);
+        self.ready.notify_one();
+    }
+
+    /// Waits for the newest frame. Returns `None` once reading has ended and no frame is left.
+    fn take(&self) -> Option<Buffer> {
+        let mut state = lock_unpoisoned(&self.state);
+        loop {
+            if let Some(frame) = state.0.take() {
+                return Some(frame);
+            }
+            if state.1 {
+                return None;
+            }
+            state = self.ready.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
+    /// Ends reading; the decoding thread finishes after the frame it still has.
+    fn close(&self) {
+        lock_unpoisoned(&self.state).1 = true;
+        self.ready.notify_one();
+    }
+
+    fn too_many_bad_frames(&self) -> bool {
+        self.bad_frames.load(Ordering::Relaxed) >= MAX_CONSECUTIVE_FAILURES
+    }
+
+    /// Starts counting bad frames again, for a camera that was just (re)opened.
+    fn reset_bad_frames(&self) {
+        self.bad_frames.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Decodes one camera frame, frames it for the camera surface and shows it. A frame that cannot be
+/// decoded counts towards giving up on the camera.
+fn decode_and_show(frame: Buffer, handoff: &FrameHandoff, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
+    let res = frame.resolution();
+    match decode_to_bgra(frame.source_frame_format(), frame.buffer(), res.width(), res.height()) {
+        Some(decoded) => {
+            handoff.reset_bad_frames();
+            let view = lock_unpoisoned(&slot.view).unwrap_or_default();
+            publish_frame(slot, wake, cover_resample(&decoded, view));
+        }
+        None => {
+            handoff.bad_frames.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Decodes and shows the newest camera frame, over and over, until reading ends.
+fn decode_newest_frames(handoff: &FrameHandoff, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
+    while let Some(frame) = handoff.take() {
+        decode_and_show(frame, handoff, slot, wake);
+    }
+}
+
+/// Streams the chosen camera until `stop` is set. When the camera cannot start, or stops sending
+/// usable frames, the status shows why. Reading and decoding run on separate threads so that the
+/// camera's frames never wait in its driver while a slow frame is decoded.
 fn run_webcam_loop(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
+    let handoff = FrameHandoff::default();
+    std::thread::scope(|scope| {
+        let decoder = std::thread::Builder::new()
+            .name("camframe-decode".into())
+            .spawn_scoped(scope, || decode_newest_frames(&handoff, slot, wake));
+        if decoder.is_err() {
+            return camera_unavailable(slot, wake, CAMERA_FAILED_MESSAGE);
+        }
+        read_camera_frames(stop, slot, wake, &handoff);
+        handoff.close();
+    });
+}
+
+/// Opens, switches and reads the camera, handing each frame to the decoding thread.
+fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::Sender<()>, handoff: &FrameHandoff) {
     #[cfg(target_os = "macos")]
     if let Err(msg) = wait_for_camera_permission(stop) {
         return camera_unavailable(slot, wake, msg);
@@ -375,6 +466,7 @@ fn run_webcam_loop(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::S
                             applied = Some(pending.clone());
                             last_working_resolution = pending.resolution;
                             failures.reset();
+                            handoff.reset_bad_frames();
                             publish_status(slot, wake, CameraStatus::Live);
                         }
                         Err(message) => camera_unavailable(slot, wake, message),
@@ -391,23 +483,18 @@ fn run_webcam_loop(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::S
             std::thread::sleep(Duration::from_millis(100));
             continue;
         };
-        let failure = match current.frame() {
-            Ok(buffer) => {
-                let res = buffer.resolution();
-                let format = buffer.source_frame_format();
-                match decode_to_bgra(format, buffer.buffer(), res.width(), res.height()) {
-                    Some(decoded) => {
-                        failures.reset();
-                        let view = lock_unpoisoned(&slot.view).unwrap_or_default();
-                        publish_frame(slot, wake, cover_resample(&decoded, view));
-                        continue;
-                    }
-                    None => CAMERA_FAILED_MESSAGE.to_string(),
-                }
+        let (failure, give_up) = match current.frame() {
+            Ok(buffer) if !handoff.too_many_bad_frames() => {
+                failures.reset();
+                handoff.put(buffer);
+                continue;
             }
-            Err(err) => classify_error(&err.to_string()),
+            // The camera sends frames, but too many in a row could not be decoded.
+            Ok(_) => (CAMERA_FAILED_MESSAGE.to_string(), true),
+            Err(err) => (classify_error(&err.to_string()), failures.add()),
         };
-        if failures.add() {
+        if give_up {
+            handoff.reset_bad_frames();
             camera_unavailable(slot, wake, failure);
             if let Some(mut failed) = camera.take() {
                 let _ = failed.stop_stream();
@@ -868,5 +955,113 @@ mod tests {
         let frame = generate_demo_pattern(64, 48, 0);
         assert_eq!(frame.bytes.len(), 64 * 48 * 4);
         assert!(frame.bytes.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
+    }
+
+    fn gray_buffer(value: u8) -> Buffer {
+        Buffer::new(nokhwa::utils::Resolution::new(2, 2), &[value; 4], FrameFormat::GRAY)
+    }
+
+    #[test]
+    fn the_frame_handoff_keeps_only_the_newest_frame() {
+        let handoff = FrameHandoff::default();
+        handoff.put(gray_buffer(10));
+        handoff.put(gray_buffer(20));
+        handoff.put(gray_buffer(30));
+        let newest = handoff.take().expect("a frame is waiting");
+        assert_eq!(newest.buffer(), &[30; 4]);
+        handoff.close();
+        assert!(handoff.take().is_none(), "a closed handoff with no frame ends the decoding");
+    }
+
+    #[test]
+    fn decoding_skips_frames_that_a_newer_frame_replaced() {
+        // When decoding falls behind, the picture must jump to the newest frame instead of
+        // working through old ones (TOOLS-523: old frames make the picture lag behind the sound).
+        let slot = CameraSlot::default();
+        let (wake, woken) = async_channel::unbounded();
+        let handoff = FrameHandoff::default();
+        handoff.put(gray_buffer(10));
+        handoff.put(gray_buffer(200));
+        handoff.close();
+        decode_newest_frames(&handoff, &slot, &wake);
+        let shown = lock_unpoisoned(&slot.frame).clone().expect("a frame was shown");
+        assert!(shown.bytes.as_chunks::<4>().0.iter().all(|px| *px == [200, 200, 200, 255]));
+        assert_eq!(woken.len(), 1, "only the newest frame is decoded and shown");
+    }
+
+    #[test]
+    fn bad_frames_in_a_row_make_the_camera_give_up_and_a_good_frame_resets_the_count() {
+        let slot = CameraSlot::default();
+        let (wake, _woken) = async_channel::unbounded();
+        let handoff = FrameHandoff::default();
+        let bad = Buffer::new(nokhwa::utils::Resolution::new(2, 2), &[0; 4], FrameFormat::MJPEG);
+        for _ in 1..MAX_CONSECUTIVE_FAILURES {
+            decode_and_show(bad.clone(), &handoff, &slot, &wake);
+            assert!(!handoff.too_many_bad_frames());
+        }
+        decode_and_show(bad, &handoff, &slot, &wake);
+        assert!(handoff.too_many_bad_frames(), "the limit is reached on the last allowed bad frame");
+        decode_and_show(gray_buffer(50), &handoff, &slot, &wake);
+        assert!(!handoff.too_many_bad_frames(), "a good frame starts the count again");
+    }
+
+    /// Times the work CamFrame does for each camera frame (decode, framing, glow). It measures
+    /// this machine only, so it is ignored in normal runs. Run it with
+    /// `cargo test --release -p camframe-rust frame_work_timing -- --ignored --nocapture`.
+    /// Set `CAMFRAME_JPEG_DIR` to a folder with `frame-720.jpg`, `frame-1080.jpg` and
+    /// `frame-2160.jpg` to time MJPEG decoding too. See
+    /// docs/experiments/2026-12-03-picture-lags-behind-the-sound.md.
+    #[test]
+    #[ignore = "timing probe for this machine; run by hand"]
+    fn frame_work_timing() {
+        fn time(work: &mut dyn FnMut()) -> (f64, f64) {
+            for _ in 0..3 {
+                work();
+            }
+            let mut runs: Vec<f64> = (0..30)
+                .map(|_| {
+                    let start = Instant::now();
+                    work();
+                    start.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            runs.sort_by(f64::total_cmp);
+            (runs[15], runs[28])
+        }
+        let jpeg_dir = std::env::var("CAMFRAME_JPEG_DIR").ok();
+        for (name, w, h) in [("720", 1280u32, 720u32), ("1080", 1920, 1080), ("2160", 3840, 2160)] {
+            if let Some(dir) = &jpeg_dir {
+                let data = std::fs::read(format!("{dir}/frame-{name}.jpg")).expect("JPEG test frame");
+                let (p50, p95) = time(&mut || {
+                    std::hint::black_box(decode_to_bgra(FrameFormat::MJPEG, &data, 0, 0));
+                });
+                println!("decode MJPEG {name}p: p50 {p50:.1} ms, p95 {p95:.1} ms");
+            }
+            let yuyv = vec![128u8; (w * h * 2) as usize];
+            let (p50, p95) = time(&mut || {
+                std::hint::black_box(decode_to_bgra(FrameFormat::YUYV, &yuyv, w, h));
+            });
+            println!("decode YUYV {name}p: p50 {p50:.1} ms, p95 {p95:.1} ms");
+            let nv12 = vec![128u8; (w * h * 3 / 2) as usize];
+            let (p50, p95) = time(&mut || {
+                std::hint::black_box(decode_to_bgra(FrameFormat::NV12, &nv12, w, h));
+            });
+            println!("decode NV12 {name}p: p50 {p50:.1} ms, p95 {p95:.1} ms");
+            let decoded = decode_to_bgra(FrameFormat::NV12, &nv12, w, h).expect("valid NV12");
+            for (vw, vh) in [(576, 576), (1080, 1080), (1920, 1080), (3840, 2160)] {
+                let view = OutputView { width: vw, height: vh, ..OutputView::default() };
+                let (p50, p95) = time(&mut || {
+                    std::hint::black_box(cover_resample(&decoded, view));
+                });
+                println!("framing {name}p -> {vw}x{vh}: p50 {p50:.1} ms, p95 {p95:.1} ms");
+            }
+        }
+        let bubble = generate_demo_pattern(576, 576, 0);
+        for size in [288, 576] {
+            let (p50, p95) = time(&mut || {
+                std::hint::black_box(blur_halo(&bubble, camframe_core::settings::Shape::Circle, size, 12, 72));
+            });
+            println!("glow, bubble size {size}: p50 {p50:.1} ms, p95 {p95:.1} ms");
+        }
     }
 }
