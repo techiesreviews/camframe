@@ -50,7 +50,7 @@ The JPEG test frames were made with Pillow (quality 85, 4:2:2), like a webcam's 
 ## Variants
 
 - **Baseline:** one thread reads, decodes, frames and shows each frame before reading the next.
-- **A, newest frame (commits `fb4300f`, `e52731c`, `32f4dde` and the second-look fix after them; draft PR https://github.com/techiesreviews/camframe/pull/78):** the capture thread keeps opening, switching and reading the camera. It hands each frame (a fast copy) to a one-frame `FrameHandoff`; a new frame replaces one that was not decoded yet. A second thread, `camframe-decode`, started with `std::thread::scope` inside `run_webcam_loop`, decodes, frames and shows the newest frame. Frames that could not be decoded are counted on the handoff; after 30 in a row the message shows at once, with the same words as before, and the capture thread stops the camera after its next read and reopens it a second later; until then the decode thread skips frames, so a good frame cannot hide the message. A frame waiting in the handoff is dropped when its camera is stopped or switched, and the handoff is closed even if the capture thread panics, so quitting cannot hang.
+- **A, newest frame (commits `fb4300f`, `e52731c`, `32f4dde`, `e43f295` and `a1dc6c8`; draft PR https://github.com/techiesreviews/camframe/pull/78):** the capture thread keeps opening, switching and reading the camera. It hands each frame (a fast copy) to a one-frame `FrameHandoff`; a new frame replaces one that was not decoded yet. A second thread, `camframe-decode`, started with `std::thread::scope` inside `run_webcam_loop`, decodes, frames and shows the newest frame. Frames that could not be decoded are counted on the handoff; after 30 in a row the message shows at once, with the same words as before, and the capture thread stops the camera after its next read and reopens it a second later; the count is cleared only when a camera opens, so until then the decode thread skips frames and a good frame cannot hide the message. A frame waiting in the handoff is dropped when its camera is stopped or switched, and the handoff is closed even if the capture thread panics, so quitting cannot hang.
 
 ## Method
 
@@ -111,7 +111,7 @@ How old the picture is when CamFrame shows it, CamFrame's part only (median, max
 | Variant | Automated evidence | Manual evidence | Outcome |
 | --- | --- | --- | --- |
 | Baseline | timing test and queue model above | Lex: "sometimes it feels like the sound lags behind" (platform not recorded) | delay grows to 100–400 ms on Windows once the work per frame is longer than the frame time |
-| A | the seven new unit tests pass in `kit rust` (cargo test and Clippy); `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a clap test on Lex's setup |
+| A | the seven new unit tests (plus the ignored timing probe) pass in `kit rust` (cargo test and Clippy); `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a clap test on Lex's setup |
 
 ## Interpretation
 
