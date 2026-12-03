@@ -587,7 +587,6 @@ impl BubbleOverlay {
                 if !self.presentation.chrome_shown {
                     self.presentation.chrome_shown = true;
                     cx.notify();
-                    platform::show_soon(window, cx);
                 }
             } else if self.presentation.chrome_shown
                 && now.saturating_sub(self.presentation.chrome_at)
@@ -595,7 +594,6 @@ impl BubbleOverlay {
             {
                 self.presentation.chrome_shown = false;
                 cx.notify();
-                platform::show_soon(window, cx);
             }
             platform::set_click_through(window, false);
             self.click_through = Some(false);

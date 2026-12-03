@@ -317,9 +317,6 @@ pub fn primary_button_down() -> bool {
     false
 }
 
-/// Windows draws a change through its usual frame; only the Mac shim forces a display.
-pub fn show_soon(_window: &Window, _cx: &mut gpui::App) {}
-
 /// Windows applies bounds synchronously; only the Mac shim has queued native frames.
 pub fn pending_bounds(_window: &Window) -> Option<camframe_core::geometry::Rect> {
     None
