@@ -64,9 +64,10 @@ impl BubbleOverlay {
         cx.notify();
     }
     pub(super) fn sync_color_input(&mut self, cx: &mut Context<Self>) {
-        if self.color_input.read(cx).text != self.settings.effect_color {
+        if !self.color_input.read(cx).text.eq_ignore_ascii_case(&self.settings.effect_color) {
             let color = self.settings.effect_color.clone();
             self.color_input.update(cx, |input, cx| input.set_text(color, cx));
+            self.color_error = false;
         }
     }
     pub(super) fn patch_settings(&mut self, patch: Value, window: &mut Window, cx: &mut Context<Self>) {
@@ -536,7 +537,7 @@ impl BubbleOverlay {
                                             ),
                                         ),
                                 )
-                                .when(self.color_error, |body| body.child("Use #RGB or #RRGGBB.")),
+                                .when(self.color_error, |body| body.child("Use #RRGGBB.")),
                         )
                         .child(
                             div()

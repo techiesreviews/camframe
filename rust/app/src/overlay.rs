@@ -257,17 +257,37 @@ impl BubbleOverlay {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let color_input =
-            cx.new(|cx| crate::text_field::TextField::new(settings.effect_color.clone(), "Effect color", cx));
-        cx.subscribe_in(&color_input, window, |this, _, event: &crate::text_field::Submitted, window, cx| {
-            this.color_error = hex_color(&event.0).is_none();
-            if !this.color_error {
-                this.patch_settings(serde_json::json!({"effectColor":event.0}), window, cx);
-            }
-            cx.notify();
+        let color_input = cx.new(|cx| {
+            crate::text_field::TextField::new(
+                settings.effect_color.clone(),
+                "Effect color",
+                crate::text_field::Kind::HexColor,
+                cx,
+            )
+        });
+        cx.subscribe_in(&color_input, window, |this, input, _: &crate::text_field::Changed, window, cx| {
+            let text = input.read(cx).text.clone();
+            this.edit_effect_color(&text, false, window, cx);
         })
         .detach();
-        let scene_input = cx.new(|cx| crate::text_field::TextField::new(String::new(), "Scene name", cx));
+        cx.subscribe_in(&color_input, window, |this, _, event: &crate::text_field::Submitted, window, cx| {
+            this.edit_effect_color(&event.0, true, window, cx);
+        })
+        .detach();
+        let color_focus = color_input.read(cx).focus_handle(cx);
+        cx.on_blur(&color_focus, window, |this, _, cx| {
+            let text = this.color_input.read(cx).text.clone();
+            if effect_color_entry(&text).is_none() {
+                // Put the saved colour back, and say why rather than resetting it silently.
+                this.sync_color_input(cx);
+                this.color_error = true;
+                cx.notify();
+            }
+        })
+        .detach();
+        let scene_input = cx.new(|cx| {
+            crate::text_field::TextField::new(String::new(), "Scene name", crate::text_field::Kind::Text, cx)
+        });
         cx.subscribe_in(&scene_input, window, |_, _, _: &crate::text_field::Changed, _, cx| cx.notify()).detach();
         cx.subscribe_in(&scene_input, window, |this, _, event: &crate::text_field::Submitted, window, cx| {
             this.save_scene_name(&event.0, window, cx);
@@ -1338,17 +1358,33 @@ fn work_areas(cx: &App) -> (Vec<Rect>, Rect) {
     (areas, primary)
 }
 
-/// `#rrggbb` or `#rgb` as a number for `rgb()`.
+/// `#rrggbb` as a number for `rgb()`. Only the six-digit form settings save, so the app never shows a
+/// colour the settings file would refuse.
 fn hex_color(text: &str) -> Option<u32> {
-    let digits = text.strip_prefix('#')?;
-    match digits.len() {
-        6 => u32::from_str_radix(digits, 16).ok(),
-        3 => {
-            let short = u32::from_str_radix(digits, 16).ok()?;
-            let (r, g, b) = ((short >> 8) & 0xf, (short >> 4) & 0xf, short & 0xf);
-            Some((r * 0x11) << 16 | (g * 0x11) << 8 | (b * 0x11))
+    camframe_core::settings::is_hex_colour(text).then(|| u32::from_str_radix(&text[1..], 16).ok()).flatten()
+}
+
+/// What the Effect color field saves for `text`: the colour in lower case, or nothing while it is not
+/// `#RRGGBB` yet.
+fn effect_color_entry(text: &str) -> Option<String> {
+    camframe_core::settings::is_hex_colour(text).then(|| text.to_ascii_lowercase())
+}
+
+impl BubbleOverlay {
+    /// The Effect color field's one handler. A valid colour is saved at once; an unfinished one waits
+    /// while typing, and shows "Use #RRGGBB." when it is submitted or left.
+    fn edit_effect_color(&mut self, text: &str, committed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match effect_color_entry(text) {
+            Some(color) => {
+                self.color_error = false;
+                if color != self.settings.effect_color {
+                    self.patch_settings(serde_json::json!({ "effectColor": color }), window, cx);
+                }
+            }
+            None if committed => self.color_error = true,
+            None => {}
         }
-        _ => None,
+        cx.notify();
     }
 }
 
@@ -1359,8 +1395,37 @@ mod tests {
     #[test]
     fn border_colours_read_like_css() {
         assert_eq!(hex_color("#ffffff"), Some(0xffffff));
-        assert_eq!(hex_color("#f80"), Some(0xff8800));
+        assert_eq!(hex_color("#FB923C"), Some(0xfb923c));
+        assert_eq!(hex_color("#f80"), None);
         assert_eq!(hex_color("white"), None);
+    }
+
+    #[test]
+    fn the_app_and_settings_agree_on_colours() {
+        for text in ["#fb923c", "#FB923C", "#f00", "#f0", "fb923c", "#fb923cc", "#gggggg", "#ﬀ0000", "#00ff0", "", "#"]
+        {
+            assert_eq!(hex_color(text).is_some(), camframe_core::settings::is_hex_colour(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_effect_color_field_saves_six_digits_in_lower_case() {
+        let saved = Settings::default().with_patch(&serde_json::json!({ "effectColor": "#22c55e" }));
+        for (typed, expected) in [("#f00", None), ("#FB923C", Some("#fb923c")), ("#fb923c", Some("#fb923c"))] {
+            let entry = effect_color_entry(typed);
+            assert_eq!(entry.as_deref(), expected, "{typed}");
+            // The field sends a patch only for a valid entry; settings would drop `#f00` to the default
+            // colour, which is the silent reset the field must never cause.
+            let after = match &entry {
+                Some(color) => saved.with_patch(&serde_json::json!({ "effectColor": color })),
+                None => {
+                    let refused = saved.with_patch(&serde_json::json!({ "effectColor": typed }));
+                    assert_ne!(refused.effect_color, typed, "settings refuse {typed}");
+                    saved.clone()
+                }
+            };
+            assert_eq!(after.effect_color, expected.unwrap_or("#22c55e"), "{typed}");
+        }
     }
 
     #[test]
