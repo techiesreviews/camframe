@@ -247,3 +247,37 @@ Escape repainted the Compact camera. Details in
 Status: retained. The cause is still inferred, not traced: three green runs against seven red
 ones is strong evidence that the per-step displays caused the stalls, not proof of the drawable
 reading. No person has checked it on a real Mac (check 7 in the No-go run).
+
+### 2026-12-03: variant I, the Full screen toolbar gets the same displays
+
+After variant H the Escape check passed in every arm64 run, but the Full screen toolbar check
+failed in five of the twelve arm64 runs up to `6000e78`, one round in six each: 400 ms after the
+pointer reached the top of the screen the camera was live but the toolbar was not drawn. It was
+also seen once on `12bef26`, before variant H. Showing or hiding the toolbar changes only the
+picture, not the window size, so it got none of the forced displays and waited for the display
+link.
+
+Variant I adds `show_soon` in `mac_overlay.rs`: when the toolbar shows or hides, the window is
+displayed 40, 150 and 500 ms later, as after a move. A resize that starts meanwhile stops it. A
+review found that a pointer going in and out of the toolbar could keep several sets running; a
+stop for newer toolbar changes was written but not pushed, because the result below came first.
+
+The cause was inferred (the display link not handing out a frame after a change), not traced;
+a failing toolbar check on this code would reject that reading.
+
+Result (`4e32015`): worse. Of three arm64 runs, the push
+run showed the toolbar late in two rounds of six, the PR run failed "Escape did not restore
+compact bounds" (the window was not back at its Compact size 400 ms after Escape, a failure no
+earlier run of variant H had), and only the Release run passed. Details in
+[the 2026-12-03 toolbar run](../verification/runs/2026-12-03-rust-mac-toolbar-repaint.md).
+
+Interpretation: the forced displays at 40 and 150 ms would have drawn the toolbar if a late
+frame were the problem, so the reading is rejected. A likelier one, also not traced: a forced
+display can block the app for up to the one-second drawable timeout (variant G), during which
+the pointer is not polled and no resize step runs. The 500 ms display after the Full screen
+switch lands shortly before the check moves the pointer to the toolbar, so one such block would
+explain the late toolbar on variant H, and more displays explain why variant I failed more.
+
+Status: rejected; `show_soon` was removed and the code is back to variant H. Not tried: fewer
+forced displays after a move (for example none at 500 ms), which would test the blocking reading
+but may bring back the stale picture the later displays were added for.
