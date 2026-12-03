@@ -21,6 +21,14 @@ pub(super) enum SceneAction {
     CancelEdit,
 }
 
+/// Where the Export picker opens: Documents when it exists, else the home folder. Never the folder the
+/// app was started from, which on a packaged app is often its install folder.
+fn export_start_folder(home: Option<PathBuf>, is_dir: impl Fn(&std::path::Path) -> bool) -> PathBuf {
+    let Some(home) = home else { return std::env::temp_dir() };
+    let documents = home.join("Documents");
+    if is_dir(&documents) { documents } else { home }
+}
+
 fn scene_row_key(
     key: &str,
     modifiers: gpui::Modifiers,
@@ -256,17 +264,18 @@ impl BubbleOverlay {
                 }
                 this.announcement = this.scene_status.clone();
                 this.scene_status_action = Some("Import");
-                this.scene_status_until = this.now_ms() + 2400;
+                this.scene_status_until = this.now_ms() + if this.scene_status_ok { 2400 } else { 6000 };
                 cx.notify();
             });
         })
         .detach();
     }
     fn export_scene_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let choose = cx.prompt_for_new_path(
-            &std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            Some("camframe-scenes.json"),
-        );
+        let home = std::env::var_os(if cfg!(target_os = "windows") { "USERPROFILE" } else { "HOME" })
+            .filter(|home| !home.is_empty())
+            .map(PathBuf::from);
+        let choose =
+            cx.prompt_for_new_path(&export_start_folder(home, |path| path.is_dir()), Some("camframe-scenes.json"));
         let text =
             serde_json::to_string_pretty(&scenes::scene_export(&self.settings)).expect("Scene export serializes");
         let exported_count = self.settings.presets.len();
@@ -281,7 +290,7 @@ impl BubbleOverlay {
                 };
                 this.announcement = this.scene_status.clone();
                 this.scene_status_action = Some("Export");
-                this.scene_status_until = this.now_ms() + 2400;
+                this.scene_status_until = this.now_ms() + if this.scene_status_ok { 2400 } else { 6000 };
                 cx.notify();
             });
         })
@@ -886,6 +895,9 @@ impl BubbleOverlay {
             );
         }
         body = body.child(files);
+        if self.scene_status_action.is_some() && !self.scene_status_ok && now < self.scene_status_until {
+            body = body.child(div().text_size(px(10.0)).text_color(rgb(0xf97316)).child(self.scene_status.clone()));
+        }
         body
     }
 }
@@ -893,6 +905,16 @@ impl BubbleOverlay {
 #[cfg(test)]
 mod parity_tests {
     use super::*;
+    #[test]
+    fn export_opens_in_documents_then_home_never_the_start_folder() {
+        let home = PathBuf::from("/home/someone");
+        let documents = home.join("Documents");
+        assert_eq!(export_start_folder(Some(home.clone()), |path| path == documents), documents);
+        assert_eq!(export_start_folder(Some(home.clone()), |_| false), home);
+        let cwd = std::env::current_dir().ok();
+        let without_home = export_start_folder(None, |_| true);
+        assert_ne!(Some(without_home), cwd);
+    }
     #[test]
     fn typing_a_scene_name_never_runs_row_commands() {
         for key in ["space", "backspace", "delete", "up", "down", "f2", "z"] {
