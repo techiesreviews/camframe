@@ -33,7 +33,16 @@ Mac only (`rust/app/src/mac_overlay.rs`). After a window resize the app used to 
 
 - In every arm64 round the camera filled the corners at the first capture (about 1 s after the click is when the check first looks); no round reached the 2.5 s wait and none gave up (`fullScreenRepaintMs` in `benchmark.json`, no `gaveUpMs`). Every Escape repainted the Compact camera within the check's 400 ms.
 - Before this change the arm64 job failed in all seven runs since `01addc9` (see the release run). The check itself, `rust/scripts/verify-macos.swift`, did not change.
-- New download sizes and SHA-256 are in the release run's table.
+- The `3da2f53` downloads are recorded in the release run. The current downloads, from the push runs of `c251e3b` above:
+
+| File | Bytes | SHA-256 (branch build, `c251e3b`) |
+| --- | --- | --- |
+| `CamFrame-Rust-Setup-0.1.0-Windows-x64.exe` | 2,454,466 | `4bf863b68874ed5d42d971e284a16a323025891ac48a1bab72eabff7a33b518f` |
+| `CamFrame-Rust-Portable-0.1.0-Windows-x64.exe` | 7,953,920 | `0b876cc71510e367ce795a6c77ece3ee7d3dc365d7f4648d7bb1d23b7563efba` |
+| `CamFrame-Rust-0.1.0-macOS-arm64-beta.dmg` | 3,934,862 | `eb1ea73dc89e701f537db27d8edc2ff0213a4436a049d217bd91072046743217` |
+| `CamFrame-Rust-0.1.0-macOS-arm64-beta.zip` | 3,496,270 | `f554a95e72f1ce60827ea6471e9929664a083432d1b61e60dd9ba1fd31d99b4d` |
+| `CamFrame-Rust-0.1.0-macOS-x64-beta.dmg` | 4,335,069 | `ab485746a2edfc8b6b3448368ee1d97e643414c6f861b4e48ccd3900971135b1` |
+| `CamFrame-Rust-0.1.0-macOS-x64-beta.zip` | 3,831,076 | `c06ac4076070765eb129d7fdf9118b056dcbba40ea114f29e4791d410368e39a` |
 
 ## Manual checks
 
