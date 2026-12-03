@@ -67,8 +67,10 @@ impl BubbleOverlay {
         if !self.color_input.read(cx).text.eq_ignore_ascii_case(&self.settings.effect_color) {
             let color = self.settings.effect_color.clone();
             self.color_input.update(cx, |input, cx| input.set_text(color, cx));
-            self.color_error = false;
         }
+        // The field now shows the saved colour, so an old "Use #RRGGBB." no longer applies. The blur
+        // handler sets the error again right after calling this when it reverts a bad entry.
+        self.color_error = false;
     }
     pub(super) fn patch_settings(&mut self, patch: Value, window: &mut Window, cx: &mut Context<Self>) {
         self.open_select = None;
@@ -95,6 +97,7 @@ impl BubbleOverlay {
         self.settings_scroll.set_offset(point(px(0.0), px(0.0)));
         self.settings_scrollbar.set(false);
         self.framing = false;
+        self.color_error = false;
         cx.notify();
     }
     fn run_control(&mut self, control: &Control, window: &mut Window, cx: &mut Context<Self>) {

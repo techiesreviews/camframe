@@ -21,12 +21,32 @@ pub(super) enum SceneAction {
     CancelEdit,
 }
 
-/// Where the Export picker opens: Documents when it exists, else the home folder. Never the folder the
-/// app was started from, which on a packaged app is often its install folder.
-fn export_start_folder(home: Option<PathBuf>, is_dir: impl Fn(&std::path::Path) -> bool) -> PathBuf {
+/// Where the Export picker opens: the system's Documents folder (which on Windows can be moved, for
+/// example into OneDrive), else a Documents folder in the home folder, else the home folder, else the
+/// temp folder when there is no home folder. Never the folder the app was started from, which on a
+/// packaged app is often its install folder.
+fn export_start_folder(
+    documents: Option<PathBuf>,
+    home: Option<PathBuf>,
+    is_dir: impl Fn(&std::path::Path) -> bool,
+) -> PathBuf {
+    if let Some(documents) = documents.filter(|documents| is_dir(documents)) {
+        return documents;
+    }
     let Some(home) = home else { return std::env::temp_dir() };
     let documents = home.join("Documents");
     if is_dir(&documents) { documents } else { home }
+}
+
+/// How long the Import or Export result stays on screen: a short tick on success, longer for a reason
+/// the person has to read.
+fn scene_status_ms(ok: bool) -> u64 {
+    if ok { 2400 } else { 6000 }
+}
+
+/// Whether the failed Import or Export reason shows as a line under the buttons.
+fn shows_scene_error(has_action: bool, ok: bool, now: u64, until: u64) -> bool {
+    has_action && !ok && now < until
 }
 
 fn scene_row_key(
@@ -264,7 +284,7 @@ impl BubbleOverlay {
                 }
                 this.announcement = this.scene_status.clone();
                 this.scene_status_action = Some("Import");
-                this.scene_status_until = this.now_ms() + if this.scene_status_ok { 2400 } else { 6000 };
+                this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
                 cx.notify();
             });
         })
@@ -274,8 +294,8 @@ impl BubbleOverlay {
         let home = std::env::var_os(if cfg!(target_os = "windows") { "USERPROFILE" } else { "HOME" })
             .filter(|home| !home.is_empty())
             .map(PathBuf::from);
-        let choose =
-            cx.prompt_for_new_path(&export_start_folder(home, |path| path.is_dir()), Some("camframe-scenes.json"));
+        let start = export_start_folder(dirs::document_dir(), home, |path| path.is_dir());
+        let choose = cx.prompt_for_new_path(&start, Some("camframe-scenes.json"));
         let text =
             serde_json::to_string_pretty(&scenes::scene_export(&self.settings)).expect("Scene export serializes");
         let exported_count = self.settings.presets.len();
@@ -290,7 +310,7 @@ impl BubbleOverlay {
                 };
                 this.announcement = this.scene_status.clone();
                 this.scene_status_action = Some("Export");
-                this.scene_status_until = this.now_ms() + if this.scene_status_ok { 2400 } else { 6000 };
+                this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
                 cx.notify();
             });
         })
@@ -895,7 +915,7 @@ impl BubbleOverlay {
             );
         }
         body = body.child(files);
-        if self.scene_status_action.is_some() && !self.scene_status_ok && now < self.scene_status_until {
+        if shows_scene_error(self.scene_status_action.is_some(), self.scene_status_ok, now, self.scene_status_until) {
             body = body.child(div().text_size(px(10.0)).text_color(rgb(0xf97316)).child(self.scene_status.clone()));
         }
         body
@@ -909,11 +929,23 @@ mod parity_tests {
     fn export_opens_in_documents_then_home_never_the_start_folder() {
         let home = PathBuf::from("/home/someone");
         let documents = home.join("Documents");
-        assert_eq!(export_start_folder(Some(home.clone()), |path| path == documents), documents);
-        assert_eq!(export_start_folder(Some(home.clone()), |_| false), home);
-        let cwd = std::env::current_dir().ok();
-        let without_home = export_start_folder(None, |_| true);
-        assert_ne!(Some(without_home), cwd);
+        let moved = PathBuf::from("/home/someone/OneDrive/Documents");
+        assert_eq!(export_start_folder(Some(moved.clone()), Some(home.clone()), |path| path == moved), moved);
+        assert_eq!(export_start_folder(Some(moved.clone()), Some(home.clone()), |path| path == documents), documents);
+        assert_eq!(export_start_folder(None, Some(home.clone()), |path| path == documents), documents);
+        assert_eq!(export_start_folder(None, Some(home.clone()), |_| false), home);
+        assert_eq!(export_start_folder(None, None, |_| true), std::env::temp_dir());
+    }
+    #[test]
+    fn a_failed_import_or_export_shows_its_reason_for_six_seconds() {
+        assert_eq!(scene_status_ms(false), 6000);
+        assert_eq!(scene_status_ms(true), 2400);
+        let until = 1000 + scene_status_ms(false);
+        assert!(shows_scene_error(true, false, 1000, until));
+        assert!(shows_scene_error(true, false, until - 1, until));
+        assert!(!shows_scene_error(true, false, until, until));
+        assert!(!shows_scene_error(true, true, 1000, 1000 + scene_status_ms(true)));
+        assert!(!shows_scene_error(false, false, 1000, until));
     }
     #[test]
     fn typing_a_scene_name_never_runs_row_commands() {
