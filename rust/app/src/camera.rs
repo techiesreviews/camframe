@@ -342,8 +342,13 @@ impl Drop for CloseOnDrop<'_> {
 
 /// Decodes one camera frame, frames it for the camera surface and shows it. A frame that cannot be
 /// decoded counts towards giving up on the camera. At the limit the message shows at once; the
-/// reading thread stops the camera after its next read.
+/// reading thread stops the camera after its next read and reopens it. Until then frames are
+/// skipped and the limit stays reached, so a good frame cannot hide the message over a camera that
+/// is never reopened.
 fn decode_and_show(frame: Buffer, handoff: &FrameHandoff, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
+    if handoff.too_many_bad_frames() {
+        return;
+    }
     let res = frame.resolution();
     match decode_to_bgra(frame.source_frame_format(), frame.buffer(), res.width(), res.height()) {
         Some(decoded) => {
@@ -1050,16 +1055,31 @@ mod tests {
             decode_and_show(bad.clone(), &handoff, &slot, &wake);
             assert!(!handoff.too_many_bad_frames());
         }
+        decode_and_show(gray_buffer(50), &handoff, &slot, &wake);
+        assert!(lock_unpoisoned(&slot.frame).is_some(), "a good frame below the limit is shown");
+        for _ in 1..MAX_CONSECUTIVE_FAILURES {
+            decode_and_show(bad.clone(), &handoff, &slot, &wake);
+            assert!(!handoff.too_many_bad_frames(), "a good frame started the count again");
+        }
         assert!(lock_unpoisoned(&slot.status).is_none());
         decode_and_show(bad, &handoff, &slot, &wake);
         assert!(handoff.too_many_bad_frames(), "the limit is reached on the last allowed bad frame");
         // The message shows at once, even if the camera then stops sending and the reading thread
         // stays waiting for a frame.
-        assert!(
-            matches!(lock_unpoisoned(&slot.status).as_ref(), Some(CameraStatus::Unavailable(message)) if message == CAMERA_FAILED_MESSAGE)
-        );
+        let failed = |slot: &CameraSlot| matches!(lock_unpoisoned(&slot.status).as_ref(), Some(CameraStatus::Unavailable(message)) if message == CAMERA_FAILED_MESSAGE);
+        assert!(failed(&slot));
+        // A good frame after the limit must not hide the failure: the reading thread still stops and
+        // reopens the camera, which shows it as live again.
+        *lock_unpoisoned(&slot.frame) = None;
         decode_and_show(gray_buffer(50), &handoff, &slot, &wake);
-        assert!(!handoff.too_many_bad_frames(), "a good frame starts the count again");
+        assert!(handoff.too_many_bad_frames(), "only the reading thread clears a reached limit");
+        assert!(lock_unpoisoned(&slot.frame).is_none(), "no frame is shown under the failure message");
+        assert!(failed(&slot));
+        let mut failures = FailureCount::default();
+        assert_eq!(
+            judge_read(Ok(()), handoff.too_many_bad_frames(), &mut failures),
+            ReadOutcome::GiveUp(CAMERA_FAILED_MESSAGE.to_string())
+        );
     }
 
     #[test]
