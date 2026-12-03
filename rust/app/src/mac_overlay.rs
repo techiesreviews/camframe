@@ -26,18 +26,31 @@ use std::time::Duration;
 // Counts native resizes in every launch, so a delayed step can tell that a newer resize started.
 static RESIZES: AtomicU64 = AtomicU64::new(0);
 
-/// When the picture is shown again after the last resize of a move, in milliseconds.
+/// When the picture is shown after the last resize of a move, in milliseconds.
 ///
 /// On Apple Silicon CI some moves (up to three in twelve) kept the picture from before the resize
 /// on screen, stretched, until the next pointer event. The trace shows that after a resize the
 /// display link can stop handing out frames for half a second and more, while the window asks
 /// for one; the cause is not proven. So the window draws itself again through a Core Animation
-/// layer display, which does not need the display link and attaches a fresh one, several
-/// display frames after the move and once more as a second chance. Redundancy against a lost
-/// frame, not a repair of the cause.
-const SHOW_AGAIN_AFTER_MS: [u64; 2] = [150, 500];
+/// layer display, which does not need the display link and attaches a fresh one, shortly after
+/// the move and twice more as later chances. Redundancy against a lost frame, not a repair of
+/// the cause.
+///
+/// Every such display detaches GPUI's display link, waits for a free drawable and attaches a new
+/// link. The animated switch to Full screen and back resizes the window on every display frame;
+/// when each of those resizes did this, about one display in a hundred or two stalled the app for
+/// a second or more (most likely waiting for a drawable the replaced links still held), with the
+/// window already at its new size and the old picture in it. So
+/// the first display waits out the next resize of a running animation: a move that is still
+/// going supersedes it, and its frames come from the display link as usual.
+const SHOW_AGAIN_AFTER_MS: [u64; 3] = [40, 150, 500];
 // The waits between these steps are differences, so the times must rise.
 const _: () = assert!(SHOW_AGAIN_AFTER_MS[0] < SHOW_AGAIN_AFTER_MS[1]);
+const _: () = assert!(SHOW_AGAIN_AFTER_MS[1] < SHOW_AGAIN_AFTER_MS[2]);
+// The first display waits longer than two frames at 60 Hz, so the next step of a running animation
+// supersedes it, and stays well inside the 400 ms after Escape in which the Mac check expects the
+// Compact camera back.
+const _: () = assert!(SHOW_AGAIN_AFTER_MS[0] > 34 && SHOW_AGAIN_AFTER_MS[0] <= 50);
 
 /// `NSWindowStyleMaskBorderless` is 0; only the non-activating panel bit stays set.
 const NS_WINDOW_STYLE_MASK_NONACTIVATING_PANEL: usize = 1 << 7;
@@ -203,15 +216,11 @@ pub fn set_bounds(window: &mut Window, bounds: camframe_core::geometry::Rect, cx
             if synchronized.is_err() {
                 return; // The GPUI window closed while the native request was queued.
             }
-            // Resizing can leave CAMetalDisplayLink attached and unpaused without delivering
-            // a new drawable. Have GPUI's Metal layer displayed after the GPUI update has
-            // returned. GPUI's displayLayer delegate then draws the synchronized scene;
-            // doing this inside handle.update would re-enter an already-borrowed Window.
-            if !display_now(&gpui_view) {
-                return;
-            }
             let resize = RESIZES.fetch_add(1, Ordering::Relaxed) + 1;
-            // After the last resize of a move, show the picture again: see SHOW_AGAIN_AFTER_MS.
+            // Resizing can leave CAMetalDisplayLink attached and unpaused without delivering
+            // a new drawable. After the last resize of a move, have GPUI's Metal layer displayed:
+            // see SHOW_AGAIN_AFTER_MS. GPUI's displayLayer delegate then draws the synchronized
+            // scene; doing this inside handle.update would re-enter an already-borrowed Window.
             let mut waited_ms = 0;
             for after_ms in SHOW_AGAIN_AFTER_MS {
                 async_cx.background_executor().timer(Duration::from_millis(after_ms - waited_ms)).await;
