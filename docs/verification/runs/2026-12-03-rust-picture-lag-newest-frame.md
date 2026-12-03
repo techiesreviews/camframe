@@ -9,7 +9,7 @@
 
 ## What changed
 
-`rust/app/src/camera.rs`: the capture thread now only opens, switches and reads the camera, and hands each frame to a one-frame `FrameHandoff`. A new frame replaces one that was not decoded yet. A decode thread (`camframe-decode`, scoped inside `run_webcam_loop`) decodes, frames and shows the newest frame. Frames that cannot be decoded are counted on the handoff; at 30 in a row the same message as before shows at once, and the capture thread stops the camera after its next read. A frame waiting in the handoff is dropped when its camera is stopped or switched, and a guard closes the handoff even if the capture thread panics. Before, one thread did all of this per frame, so frames waited in the camera driver whenever the work took longer than one frame time.
+`rust/app/src/camera.rs`: the capture thread now only opens, switches and reads the camera, and hands each frame to a one-frame `FrameHandoff`. A new frame replaces one that was not decoded yet. A decode thread (`camframe-decode`, scoped inside `run_webcam_loop`) decodes, frames and shows the newest frame. Frames that cannot be decoded are counted on the handoff; at 30 in a row the same message as before shows at once, and the capture thread stops the camera after its next read and reopens it; until then the decode thread skips frames, so a good frame cannot hide the message. A frame waiting in the handoff is dropped when its camera is stopped or switched, and a guard closes the handoff even if the capture thread panics. Before, one thread did all of this per frame, so frames waited in the camera driver whenever the work took longer than one frame time.
 
 ## Automated checks
 
@@ -27,7 +27,7 @@ New unit tests in `camera.rs`:
 
 - `the_frame_handoff_keeps_only_the_newest_frame`
 - `decoding_skips_frames_that_a_newer_frame_replaced`
-- `bad_frames_in_a_row_make_the_camera_give_up_and_a_good_frame_resets_the_count` (since the second look it also checks that the message shows at the 30th bad frame)
+- `bad_frames_in_a_row_make_the_camera_give_up_and_a_good_frame_resets_the_count` (since the second look it also checks that the message shows at the 30th bad frame, and that a good frame after it is not shown and the reading thread still gives up; this part failed before its fix)
 - `a_waiting_decoder_wakes_for_a_new_frame_and_for_close` (added after review; it guards against a hang on quit)
 - `a_frame_from_the_previous_camera_is_dropped_on_a_switch` (added after the second look)
 - `a_reading_thread_that_panics_still_ends_the_decoder` (added after the second look)
