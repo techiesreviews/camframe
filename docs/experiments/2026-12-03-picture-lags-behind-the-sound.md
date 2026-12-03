@@ -50,13 +50,13 @@ The JPEG test frames were made with Pillow (quality 85, 4:2:2), like a webcam's 
 ## Variants
 
 - **Baseline:** one thread reads, decodes, frames and shows each frame before reading the next.
-- **A, newest frame (this PR):** the capture thread keeps opening, switching and reading the camera. It hands each frame (a fast copy) to a one-frame `FrameHandoff`; a new frame replaces one that was not decoded yet. A second thread, `camframe-decode`, started with `std::thread::scope` inside `run_webcam_loop`, decodes, frames and shows the newest frame. Frames that could not be decoded are counted on the handoff; after 30 in a row the capture thread gives up on the camera with the same message as before.
+- **A, newest frame (this PR):** the capture thread keeps opening, switching and reading the camera. It hands each frame (a fast copy) to a one-frame `FrameHandoff`; a new frame replaces one that was not decoded yet. A second thread, `camframe-decode`, started with `std::thread::scope` inside `run_webcam_loop`, decodes, frames and shows the newest frame. Frames that could not be decoded are counted on the handoff; after 30 in a row the message shows at once, with the same words as before, and the capture thread stops the camera after its next read. A frame waiting in the handoff is dropped when its camera is stopped or switched, and the handoff is closed even if the capture thread panics, so quitting cannot hang.
 
 ## Method
 
 1. Timing: `cargo test --release -p camframe-rust frame_work_timing -- --ignored --nocapture` in `rust/` (set `CAMFRAME_JPEG_DIR` to a folder with `frame-720.jpg`, `frame-1080.jpg` and `frame-2160.jpg` for MJPEG). The test is in `rust/app/src/camera.rs` and is ignored in normal runs because it measures the machine it runs on.
-2. Queue model: the script below simulates 20 s of camera frames for each case, skips the first quarter, and reports how old the shown frame is when CamFrame shows it (median and maximum). It assumes 4 driver buffers on Windows; the real number depends on the driver.
-3. Unit tests (automated, in `camera.rs`): the handoff keeps only the newest of three frames; when two frames wait, only the newer one is decoded and shown; a waiting decoder wakes for a new frame and for the end of reading; the bad-frame count reaches the limit after 30 bad frames and one good frame resets it; and the reading thread's decision (`judge_read`) gives up with the failed-camera message once that limit is reached, gives up on 30 read errors in a row with their own message, and resets the read errors after a good read.
+2. Queue model: the script below simulates 20 s of camera frames for each case, skips the first quarter, and reports how old the shown frame is when CamFrame shows it (median and maximum). It assumes 4 driver buffers on Windows; the real number depends on the driver. Variant A uses one model ("newest") for both systems: its reading thread asks for the next frame as soon as it has handed one over, so frames no longer pile up in the driver on either system, and the macOS "oldest waiting frame" rule has at most one frame to choose from.
+3. Unit tests (automated, in `camera.rs`): the handoff keeps only the newest of three frames; when two frames wait, only the newer one is decoded and shown; a waiting decoder wakes for a new frame and for the end of reading; the bad-frame count reaches the limit after 30 bad frames, the failed-camera message shows at that moment, and one good frame resets the count; a frame waiting when the camera is switched is not shown; a panic while reading still ends the decoder; and the reading thread's decision (`judge_read`) gives up with the failed-camera message once that limit is reached, gives up on 30 read errors in a row with their own message, and resets the read errors after a good read.
 4. Not possible here: this Linux machine has no camera, and the Windows and macOS CI runners have none either, so no real-camera measurement was made.
 
 ```python
@@ -79,7 +79,21 @@ def sim(interval, t_proc, mode, n_buf=4, seconds=20):
         ages.append(t - frame)
     ages = ages[len(ages)//4:]
     return statistics.median(ages), max(ages)
+
+cases = [  # camera frame time in ms, work per frame in ms
+    ("720p MJPEG, bubble", 1000/60, 5.0),
+    ("1080p MJPEG, bubble with glow", 1000/60, 12.4),
+    ("1080p NV12/YUYV, full screen with glow", 1000/60, 15.3),
+    ("the same, CPU 1.5x slower", 1000/60, 23.0),
+    ("2160p MJPEG, bubble", 1000/30, 40.6),
+    ("2160p NV12, full screen", 1000/30, 80.0),
+]
+for name, interval, work in cases:
+    print(name, *("%.0f (%.0f)" % sim(interval, work, mode)
+                  for mode in ("fifo", "oldest_drain", "newest")), sep=" | ")
 ```
+
+Run it with `python3 model.py`; it prints the rows of the first results table below, in the same order and columns.
 
 ## Results
 
@@ -97,7 +111,7 @@ How old the picture is when CamFrame shows it, CamFrame's part only (median, max
 | Variant | Automated evidence | Manual evidence | Outcome |
 | --- | --- | --- | --- |
 | Baseline | timing test and queue model above | Lex: "sometimes it feels like the sound lags behind" (platform not recorded) | delay grows to 100–400 ms on Windows once the work per frame is longer than the frame time |
-| A | the five new unit tests pass in `kit rust` (cargo test and Clippy); `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a clap test on Lex's setup |
+| A | the seven new unit tests pass in `kit rust` (cargo test and Clippy); `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a clap test on Lex's setup |
 
 ## Interpretation
 
