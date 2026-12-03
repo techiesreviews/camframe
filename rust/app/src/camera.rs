@@ -280,7 +280,7 @@ struct FrameHandoff {
     /// The newest frame not decoded yet, and whether reading has ended.
     state: Mutex<(Option<Buffer>, bool)>,
     ready: Condvar,
-    /// Decoded frames in a row that could not be decoded.
+    /// Frames in a row that could not be decoded.
     bad_frames: AtomicU32,
 }
 
@@ -311,6 +311,10 @@ impl FrameHandoff {
         self.ready.notify_one();
     }
 
+    fn count_bad_frame(&self) {
+        self.bad_frames.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn too_many_bad_frames(&self) -> bool {
         self.bad_frames.load(Ordering::Relaxed) >= MAX_CONSECUTIVE_FAILURES
     }
@@ -331,9 +335,33 @@ fn decode_and_show(frame: Buffer, handoff: &FrameHandoff, slot: &CameraSlot, wak
             let view = lock_unpoisoned(&slot.view).unwrap_or_default();
             publish_frame(slot, wake, cover_resample(&decoded, view));
         }
-        None => {
-            handoff.bad_frames.fetch_add(1, Ordering::Relaxed);
+        None => handoff.count_bad_frame(),
+    }
+}
+
+/// What the reading thread does with one camera read.
+#[derive(Debug, PartialEq)]
+enum ReadOutcome<T> {
+    /// Hand the frame to the decoding thread.
+    Show(T),
+    /// The read failed; try again.
+    Retry,
+    /// Stop the camera and show this message.
+    GiveUp(String),
+}
+
+/// Decides what to do with one camera read. A good read resets the read failures, unless too many
+/// frames in a row could not be decoded; read errors give up after `MAX_CONSECUTIVE_FAILURES`.
+fn judge_read<T>(read: Result<T, String>, too_many_bad_frames: bool, failures: &mut FailureCount) -> ReadOutcome<T> {
+    match read {
+        // The camera sends frames, but too many in a row could not be decoded.
+        Ok(_) if too_many_bad_frames => ReadOutcome::GiveUp(CAMERA_FAILED_MESSAGE.to_string()),
+        Ok(frame) => {
+            failures.reset();
+            ReadOutcome::Show(frame)
         }
+        Err(message) if failures.add() => ReadOutcome::GiveUp(message),
+        Err(_) => ReadOutcome::Retry,
     }
 }
 
@@ -483,24 +511,22 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
             std::thread::sleep(Duration::from_millis(100));
             continue;
         };
-        let (failure, give_up) = match current.frame() {
-            Ok(buffer) if !handoff.too_many_bad_frames() => {
-                failures.reset();
+        let read = current.frame().map_err(|err| classify_error(&err.to_string()));
+        match judge_read(read, handoff.too_many_bad_frames(), &mut failures) {
+            ReadOutcome::Show(buffer) => {
                 handoff.put(buffer);
                 continue;
             }
-            // The camera sends frames, but too many in a row could not be decoded.
-            Ok(_) => (CAMERA_FAILED_MESSAGE.to_string(), true),
-            Err(err) => (classify_error(&err.to_string()), failures.add()),
-        };
-        if give_up {
-            handoff.reset_bad_frames();
-            camera_unavailable(slot, wake, failure);
-            if let Some(mut failed) = camera.take() {
-                let _ = failed.stop_stream();
+            ReadOutcome::Retry => {}
+            ReadOutcome::GiveUp(failure) => {
+                handoff.reset_bad_frames();
+                camera_unavailable(slot, wake, failure);
+                if let Some(mut failed) = camera.take() {
+                    let _ = failed.stop_stream();
+                }
+                applied = None;
+                changed_at = Instant::now() + Duration::from_secs(1);
             }
-            applied = None;
-            changed_at = Instant::now() + Duration::from_secs(1);
         }
         std::thread::sleep(Duration::from_millis(16));
     }
@@ -1003,6 +1029,48 @@ mod tests {
         assert!(handoff.too_many_bad_frames(), "the limit is reached on the last allowed bad frame");
         decode_and_show(gray_buffer(50), &handoff, &slot, &wake);
         assert!(!handoff.too_many_bad_frames(), "a good frame starts the count again");
+    }
+
+    #[test]
+    fn a_waiting_decoder_wakes_for_a_new_frame_and_for_close() {
+        // If `close` did not wake a waiting decoder, quitting the app would hang.
+        let handoff = FrameHandoff::default();
+        std::thread::scope(|scope| {
+            let decoder = scope.spawn(|| (handoff.take(), handoff.take()));
+            std::thread::sleep(Duration::from_millis(20));
+            handoff.put(gray_buffer(70));
+            while lock_unpoisoned(&handoff.state).0.is_some() {
+                std::thread::yield_now();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            handoff.close();
+            let (first, second) = decoder.join().expect("the decoder finished");
+            assert_eq!(first.expect("the new frame arrived").buffer(), &[70; 4]);
+            assert!(second.is_none(), "close ends a decoder that is waiting");
+        });
+    }
+
+    #[test]
+    fn the_reading_thread_gives_up_on_read_errors_or_on_too_many_bad_frames() {
+        let mut failures = FailureCount::default();
+        assert_eq!(judge_read(Ok(1), false, &mut failures), ReadOutcome::Show(1));
+        assert_eq!(
+            judge_read(Ok(1), true, &mut failures),
+            ReadOutcome::GiveUp(CAMERA_FAILED_MESSAGE.to_string()),
+            "frames arrive but too many in a row could not be decoded"
+        );
+        for _ in 1..MAX_CONSECUTIVE_FAILURES {
+            assert_eq!(judge_read(Err::<u8, _>("busy".into()), false, &mut failures), ReadOutcome::Retry);
+        }
+        assert_eq!(judge_read(Ok(2), false, &mut failures), ReadOutcome::Show(2), "a good read");
+        for _ in 1..MAX_CONSECUTIVE_FAILURES {
+            assert_eq!(judge_read(Err::<u8, _>("busy".into()), false, &mut failures), ReadOutcome::Retry);
+        }
+        assert_eq!(
+            judge_read(Err::<u8, _>("busy".into()), false, &mut failures),
+            ReadOutcome::GiveUp("busy".into()),
+            "read errors in a row give up with their own message, after a good read reset the count"
+        );
     }
 
     /// Times the work CamFrame does for each camera frame (decode, framing, glow). It measures
