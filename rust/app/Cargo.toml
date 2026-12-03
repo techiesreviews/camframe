@@ -16,7 +16,7 @@ async-channel = "2"
 accesskit = "0.24"
 # The system's Documents folder for the Export picker (it can be moved, for example into OneDrive).
 dirs = "5"
-gpui ={ package = "gpui-pre", version = "0.3.13" }
+gpui = { package = "gpui-pre", version = "0.3.13" }
 # The macOS backend otherwise selects NoopTextSystem and draws no labels.
 gpui_platform = { package = "gpui-pre-platform", version = "0.3.13", features = ["font-kit"] }
 image = { version = "0.25", default-features = false, features = ["png"] }

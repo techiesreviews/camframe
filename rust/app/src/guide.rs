@@ -50,6 +50,7 @@ impl BubbleOverlay {
         let base = self.guide_base_bounds(window);
         self.guide_step = None;
         self.settings_tab = None;
+        self.color_error = false;
         self.open_select = None;
         self.framing = false;
         self.settings.completed_onboarding_version = 1;
@@ -68,6 +69,7 @@ impl BubbleOverlay {
         } else {
             self.guide_step = Some(step + 1);
             self.settings_tab = if step + 1 == 3 { Some(SettingsTab::Scenes) } else { None };
+            self.color_error = false;
             self.framing = false;
             self.announcement = format!("{}. Tip {} of 4.", TIPS[step + 1].0, step + 2);
             cx.notify();
@@ -78,6 +80,7 @@ impl BubbleOverlay {
         self.guide_step = Some(step);
         self.announcement = format!("{}. Tip {} of 4.", TIPS[step].0, step + 1);
         self.settings_tab = if step == 0 { Some(SettingsTab::Camera) } else { None };
+        self.color_error = false;
         self.framing = false;
         cx.notify();
     }
