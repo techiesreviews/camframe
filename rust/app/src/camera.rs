@@ -5,7 +5,7 @@
 //! never queues old frames (TOOLS-523). Also includes a deterministic `--demo-pattern` source for camera-less CI
 //! verification.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -232,8 +232,19 @@ fn publish_status(slot: &CameraSlot, wake: &async_channel::Sender<()>, status: C
 }
 
 fn publish_frame(slot: &CameraSlot, wake: &async_channel::Sender<()>, frame: BgraFrame) {
-    if let Some((shape, size, amount, opacity)) = *lock_unpoisoned(&slot.effect) {
-        *lock_unpoisoned(&slot.halo) = Some(blur_halo(&frame, shape, size, amount, opacity));
+    let halo = halo_for(slot, &frame);
+    store_frame(slot, wake, frame, halo);
+}
+
+/// The glow for a frame, when the glow is on.
+fn halo_for(slot: &CameraSlot, frame: &BgraFrame) -> Option<BgraFrame> {
+    let effect = *lock_unpoisoned(&slot.effect);
+    effect.map(|(shape, size, amount, opacity)| blur_halo(frame, shape, size, amount, opacity))
+}
+
+fn store_frame(slot: &CameraSlot, wake: &async_channel::Sender<()>, frame: BgraFrame, halo: Option<BgraFrame>) {
+    if let Some(halo) = halo {
+        *lock_unpoisoned(&slot.halo) = Some(halo);
     }
     *lock_unpoisoned(&slot.frame) = Some(frame);
     let _ = wake.try_send(());
@@ -277,56 +288,77 @@ fn camera_unavailable(slot: &CameraSlot, wake: &async_channel::Sender<()>, messa
 /// hundred milliseconds late and lag behind the sound in streams and recordings (TOOLS-523).
 #[derive(Default)]
 struct FrameHandoff {
-    /// The newest frame not decoded yet, and whether reading has ended.
-    state: Mutex<(Option<Buffer>, bool)>,
+    state: Mutex<HandoffState>,
     ready: Condvar,
-    /// Frames in a row that could not be decoded.
-    bad_frames: AtomicU32,
+}
+
+#[derive(Default)]
+struct HandoffState {
+    /// The newest frame not decoded yet, with the camera session it came from.
+    waiting: Option<(u64, Buffer)>,
+    /// Whether reading has ended.
+    closed: bool,
+    /// Goes up each time a camera is stopped, switched or opened, so the decoding thread can tell
+    /// a frame from an earlier camera.
+    session: u64,
+    /// Frames in a row from this session that could not be decoded.
+    bad_frames: u32,
+}
+
+impl HandoffState {
+    fn too_many_bad_frames(&self) -> bool {
+        self.bad_frames >= MAX_CONSECUTIVE_FAILURES
+    }
+
+    /// Whether a frame from `session` may still be shown or counted.
+    fn accepts(&self, session: u64) -> bool {
+        session == self.session && !self.too_many_bad_frames()
+    }
 }
 
 impl FrameHandoff {
     /// Offers a new frame, replacing any frame not decoded yet.
     fn put(&self, frame: Buffer) {
-        lock_unpoisoned(&self.state).0 = Some(frame);
+        let mut state = lock_unpoisoned(&self.state);
+        state.waiting = Some((state.session, frame));
+        drop(state);
         self.ready.notify_one();
     }
 
-    /// Waits for the newest frame. Returns `None` once reading has ended and no frame is left.
-    fn take(&self) -> Option<Buffer> {
+    /// Waits for the newest frame and its camera session. Returns `None` once reading has ended
+    /// and no frame is left.
+    fn take(&self) -> Option<(u64, Buffer)> {
         let mut state = lock_unpoisoned(&self.state);
         loop {
-            if let Some(frame) = state.0.take() {
+            if let Some(frame) = state.waiting.take() {
                 return Some(frame);
             }
-            if state.1 {
+            if state.closed {
                 return None;
             }
             state = self.ready.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
     }
 
-    /// Drops a frame not decoded yet, when the camera it came from is stopped or switched.
+    /// Starts a new camera session, when a camera is stopped, switched or opened. The frame not
+    /// decoded yet is dropped, a frame being decoded is no longer shown, and bad frames are counted
+    /// from zero. The decoding thread shows frames and the failure message only while it holds the
+    /// same lock, so once this returns nothing from the earlier camera can reach the screen.
     fn discard(&self) {
-        lock_unpoisoned(&self.state).0 = None;
+        let mut state = lock_unpoisoned(&self.state);
+        state.session = state.session.wrapping_add(1);
+        state.waiting = None;
+        state.bad_frames = 0;
     }
 
     /// Ends reading; the decoding thread finishes after the frame it still has.
     fn close(&self) {
-        lock_unpoisoned(&self.state).1 = true;
+        lock_unpoisoned(&self.state).closed = true;
         self.ready.notify_one();
     }
 
-    fn count_bad_frame(&self) {
-        self.bad_frames.fetch_add(1, Ordering::Relaxed);
-    }
-
     fn too_many_bad_frames(&self) -> bool {
-        self.bad_frames.load(Ordering::Relaxed) >= MAX_CONSECUTIVE_FAILURES
-    }
-
-    /// Starts counting bad frames again, for a camera that was just (re)opened.
-    fn reset_bad_frames(&self) {
-        self.bad_frames.store(0, Ordering::Relaxed);
+        lock_unpoisoned(&self.state).too_many_bad_frames()
     }
 }
 
@@ -340,25 +372,42 @@ impl Drop for CloseOnDrop<'_> {
     }
 }
 
-/// Decodes one camera frame, frames it for the camera surface and shows it. A frame that cannot be
-/// decoded counts towards giving up on the camera. At the limit the message shows at once; the
-/// reading thread stops the camera after its next read and reopens it. Until then frames are
-/// skipped and the limit stays reached, so a good frame cannot hide the message over a camera that
-/// is never reopened.
-fn decode_and_show(frame: Buffer, handoff: &FrameHandoff, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
-    if handoff.too_many_bad_frames() {
+/// Decodes one camera frame from camera session `session`, frames it for the camera surface and
+/// shows it. A frame that cannot be decoded counts towards giving up on the camera. At the limit
+/// the message shows at once; the reading thread stops the camera after its next read and reopens
+/// it. Until then frames are skipped and the limit stays reached, so a good frame cannot hide the
+/// message over a camera that is never reopened. A frame whose camera was stopped or switched
+/// while it was decoded is dropped, and so is the failure message it would cause.
+fn decode_and_show(
+    session: u64,
+    frame: Buffer,
+    handoff: &FrameHandoff,
+    slot: &CameraSlot,
+    wake: &async_channel::Sender<()>,
+) {
+    if !lock_unpoisoned(&handoff.state).accepts(session) {
         return;
     }
+    // The slow work runs without the lock, so the reading thread never waits for it.
     let res = frame.resolution();
-    match decode_to_bgra(frame.source_frame_format(), frame.buffer(), res.width(), res.height()) {
-        Some(decoded) => {
-            handoff.reset_bad_frames();
-            let view = lock_unpoisoned(&slot.view).unwrap_or_default();
-            publish_frame(slot, wake, cover_resample(&decoded, view));
+    let shown = decode_to_bgra(frame.source_frame_format(), frame.buffer(), res.width(), res.height()).map(|decoded| {
+        let view = lock_unpoisoned(&slot.view).unwrap_or_default();
+        let framed = cover_resample(&decoded, view);
+        let halo = halo_for(slot, &framed);
+        (framed, halo)
+    });
+    let mut state = lock_unpoisoned(&handoff.state);
+    if !state.accepts(session) {
+        return;
+    }
+    match shown {
+        Some((framed, halo)) => {
+            state.bad_frames = 0;
+            store_frame(slot, wake, framed, halo);
         }
         None => {
-            handoff.count_bad_frame();
-            if handoff.too_many_bad_frames() {
+            state.bad_frames += 1;
+            if state.too_many_bad_frames() {
                 camera_unavailable(slot, wake, CAMERA_FAILED_MESSAGE);
             }
         }
@@ -376,12 +425,14 @@ enum ReadOutcome<T> {
     GiveUp(String),
 }
 
-/// Decides what to do with one camera read. A good read resets the read failures, unless too many
-/// frames in a row could not be decoded; read errors give up after `MAX_CONSECUTIVE_FAILURES`.
+/// Decides what to do with one camera read. Once too many frames in a row could not be decoded it
+/// gives up, whatever the read gave. Otherwise a good read resets the read failures, and read
+/// errors give up after `MAX_CONSECUTIVE_FAILURES`.
 fn judge_read<T>(read: Result<T, String>, too_many_bad_frames: bool, failures: &mut FailureCount) -> ReadOutcome<T> {
+    if too_many_bad_frames {
+        return ReadOutcome::GiveUp(CAMERA_FAILED_MESSAGE.to_string());
+    }
     match read {
-        // The camera sends frames, but too many in a row could not be decoded.
-        Ok(_) if too_many_bad_frames => ReadOutcome::GiveUp(CAMERA_FAILED_MESSAGE.to_string()),
         Ok(frame) => {
             failures.reset();
             ReadOutcome::Show(frame)
@@ -393,8 +444,8 @@ fn judge_read<T>(read: Result<T, String>, too_many_bad_frames: bool, failures: &
 
 /// Decodes and shows the newest camera frame, over and over, until reading ends.
 fn decode_newest_frames(handoff: &FrameHandoff, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
-    while let Some(frame) = handoff.take() {
-        decode_and_show(frame, handoff, slot, wake);
+    while let Some((session, frame)) = handoff.take() {
+        decode_and_show(session, frame, handoff, slot, wake);
     }
 }
 
@@ -482,6 +533,8 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
                             ))
                             .map_err(|error| error.to_string())
                     });
+                // Before the status below, so a frame or failure from the old mode cannot follow it.
+                handoff.discard();
                 if let Err(error) = switched {
                     let _ = current.set_camera_requset(RequestedFormat::with_formats(
                         RequestedFormatType::Exact(old),
@@ -498,7 +551,6 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
                 } else {
                     last_working_resolution = pending.resolution;
                 }
-                handoff.discard();
                 applied = Some(pending.clone());
             } else {
                 if let Some(mut previous) = camera.take() {
@@ -523,7 +575,6 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
                             applied = Some(pending.clone());
                             last_working_resolution = pending.resolution;
                             failures.reset();
-                            handoff.reset_bad_frames();
                             publish_status(slot, wake, CameraStatus::Live);
                         }
                         Err(message) => camera_unavailable(slot, wake, message),
@@ -548,13 +599,13 @@ fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel
             }
             ReadOutcome::Retry => {}
             ReadOutcome::GiveUp(failure) => {
-                // The bad-frame count is cleared only when a camera opens again, so a frame the
-                // decoding thread already took is not shown over the message.
+                // A new session first, so a frame the decoding thread already took is not shown
+                // over the message.
+                handoff.discard();
                 camera_unavailable(slot, wake, failure);
                 if let Some(mut failed) = camera.take() {
                     let _ = failed.stop_stream();
                 }
-                handoff.discard();
                 applied = None;
                 changed_at = Instant::now() + Duration::from_secs(1);
             }
@@ -1024,7 +1075,7 @@ mod tests {
         handoff.put(gray_buffer(10));
         handoff.put(gray_buffer(20));
         handoff.put(gray_buffer(30));
-        let newest = handoff.take().expect("a frame is waiting");
+        let (_, newest) = handoff.take().expect("a frame is waiting");
         assert_eq!(newest.buffer(), &[30; 4]);
         handoff.close();
         assert!(handoff.take().is_none(), "a closed handoff with no frame ends the decoding");
@@ -1053,17 +1104,17 @@ mod tests {
         let handoff = FrameHandoff::default();
         let bad = Buffer::new(nokhwa::utils::Resolution::new(2, 2), &[0; 4], FrameFormat::MJPEG);
         for _ in 1..MAX_CONSECUTIVE_FAILURES {
-            decode_and_show(bad.clone(), &handoff, &slot, &wake);
+            decode_and_show(0, bad.clone(), &handoff, &slot, &wake);
             assert!(!handoff.too_many_bad_frames());
         }
-        decode_and_show(gray_buffer(50), &handoff, &slot, &wake);
+        decode_and_show(0, gray_buffer(50), &handoff, &slot, &wake);
         assert!(lock_unpoisoned(&slot.frame).is_some(), "a good frame below the limit is shown");
         for _ in 1..MAX_CONSECUTIVE_FAILURES {
-            decode_and_show(bad.clone(), &handoff, &slot, &wake);
+            decode_and_show(0, bad.clone(), &handoff, &slot, &wake);
             assert!(!handoff.too_many_bad_frames(), "a good frame started the count again");
         }
         assert!(lock_unpoisoned(&slot.status).is_none());
-        decode_and_show(bad, &handoff, &slot, &wake);
+        decode_and_show(0, bad, &handoff, &slot, &wake);
         assert!(handoff.too_many_bad_frames(), "the limit is reached on the last allowed bad frame");
         // The message shows at once, even if the camera then stops sending and the reading thread
         // stays waiting for a frame.
@@ -1072,7 +1123,7 @@ mod tests {
         // A good frame after the limit must not hide the failure: the reading thread still stops and
         // reopens the camera, which shows it as live again.
         *lock_unpoisoned(&slot.frame) = None;
-        decode_and_show(gray_buffer(50), &handoff, &slot, &wake);
+        decode_and_show(0, gray_buffer(50), &handoff, &slot, &wake);
         assert!(handoff.too_many_bad_frames(), "only the reading thread clears a reached limit");
         assert!(lock_unpoisoned(&slot.frame).is_none(), "no frame is shown under the failure message");
         assert!(failed(&slot));
@@ -1091,13 +1142,13 @@ mod tests {
             let decoder = scope.spawn(|| (handoff.take(), handoff.take()));
             std::thread::sleep(Duration::from_millis(20));
             handoff.put(gray_buffer(70));
-            while lock_unpoisoned(&handoff.state).0.is_some() {
+            while lock_unpoisoned(&handoff.state).waiting.is_some() {
                 std::thread::yield_now();
             }
             std::thread::sleep(Duration::from_millis(20));
             handoff.close();
             let (first, second) = decoder.join().expect("the decoder finished");
-            assert_eq!(first.expect("the new frame arrived").buffer(), &[70; 4]);
+            assert_eq!(first.expect("the new frame arrived").1.buffer(), &[70; 4]);
             assert!(second.is_none(), "close ends a decoder that is waiting");
         });
     }
@@ -1149,6 +1200,53 @@ mod tests {
             judge_read(Err::<u8, _>("busy".into()), false, &mut failures),
             ReadOutcome::GiveUp("busy".into()),
             "read errors in a row give up with their own message, after a good read reset the count"
+        );
+    }
+
+    #[test]
+    fn a_frame_being_decoded_during_a_switch_is_not_shown() {
+        // The decoder took the old camera's frame and is still decoding it when the camera is
+        // switched; it must not show that frame over the new camera.
+        let slot = CameraSlot::default();
+        let (wake, _woken) = async_channel::unbounded();
+        let handoff = FrameHandoff::default();
+        handoff.put(gray_buffer(10));
+        let (session, frame) = handoff.take().expect("a frame is waiting");
+        handoff.discard();
+        decode_and_show(session, frame, &handoff, &slot, &wake);
+        assert!(lock_unpoisoned(&slot.frame).is_none(), "the old camera's frame is not shown");
+    }
+
+    #[test]
+    fn a_bad_frame_from_the_previous_camera_does_not_hide_the_new_camera() {
+        // The last bad frame the old camera allowed is still being decoded when the reading thread
+        // opens a new camera and shows it as live. The old camera's failure must not replace that.
+        let slot = CameraSlot::default();
+        let (wake, _woken) = async_channel::unbounded();
+        let handoff = FrameHandoff::default();
+        let bad = Buffer::new(nokhwa::utils::Resolution::new(2, 2), &[0; 4], FrameFormat::MJPEG);
+        for _ in 1..MAX_CONSECUTIVE_FAILURES {
+            handoff.put(bad.clone());
+            let (session, frame) = handoff.take().expect("a frame is waiting");
+            decode_and_show(session, frame, &handoff, &slot, &wake);
+        }
+        handoff.put(bad);
+        let (session, last) = handoff.take().expect("a frame is waiting");
+        handoff.discard();
+        publish_status(&slot, &wake, CameraStatus::Live);
+        decode_and_show(session, last, &handoff, &slot, &wake);
+        assert!(matches!(lock_unpoisoned(&slot.status).as_ref(), Some(CameraStatus::Live)));
+        assert!(!handoff.too_many_bad_frames(), "the new camera starts with no bad frames");
+    }
+
+    #[test]
+    fn the_reading_thread_gives_up_on_too_many_bad_frames_also_when_a_read_fails() {
+        // Bad frames reached the limit and the next read fails: give up now, not after 30 more
+        // read errors.
+        let mut failures = FailureCount::default();
+        assert_eq!(
+            judge_read(Err::<u8, _>("busy".into()), true, &mut failures),
+            ReadOutcome::GiveUp(CAMERA_FAILED_MESSAGE.to_string())
         );
     }
 
