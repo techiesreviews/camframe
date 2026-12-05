@@ -40,9 +40,10 @@ the capture thread applies them; a refused format restores the previous format. 
 button switches to framing: drag to pan, scroll to zoom, double-click to reset, Escape to leave.
 One thread reads camera frames as they arrive and a second decodes only the newest one, so frames
 never wait in the camera driver while a slow frame is decoded (that wait can make the picture
-late, so the microphone seems early; a clap test showed that lag; the fix ships in 0.1.1, and Lex judged it
-by eye, but a measured repeat clap test is still to come, see `docs/experiments/2026-12-03-picture-lags-behind-the-sound.md`). Blur works
-on a small shaped copy of that frame.
+late, so the microphone seems early). A clap test showed that lag. The fix ships in 0.1.1 and Lex
+judged it by eye; a measured repeat clap test is still to come (see
+`docs/experiments/2026-12-03-picture-lags-behind-the-sound.md`). Blur works on a small shaped copy
+of that frame.
 The sliders also take arrow, Home and End keys. The custom colour field takes native text input,
 including IME composition, and applies on Enter.
 
