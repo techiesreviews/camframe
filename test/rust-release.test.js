@@ -32,7 +32,8 @@ const versionCopies = [
   ['.github/workflows/rust-windows.yml', /CamFrame-Rust-Setup-([^-]+)-Windows-x64\.exe/g],
   ['.github/workflows/rust-macos.yml', /<key>CFBundleShortVersionString<\/key><string>([^<]+)<\/string>/g],
   ['.github/workflows/rust-macos.yml', /CamFrame-Rust-([^-]+)-macOS-\$\{\{ matrix\.arch \}\}-beta\.(?:zip|dmg)/g],
-  ['rust/packaging/release-notes.md', /^# CamFrame Rust (\S+)$/gm]
+  ['rust/packaging/release-notes.md', /^# CamFrame Rust (\S+)$/gm],
+  ['rust/packaging/release-notes.md', /CamFrame-Rust-(?:Setup-|Portable-)?([^-]+)-(?:Windows|macOS)-/g]
 ]
 
 // The `on: push: tags:` list of a workflow, written as a block list (`- 'v*'` lines) as both release workflows do.

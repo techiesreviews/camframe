@@ -38,7 +38,12 @@ rescans, 480p through 2160p quality requests, Mirror, Always on top, the frame w
 custom hex colour and presets, and Progressive blur. Changes to quality settle for 200 ms before
 the capture thread applies them; a refused format restores the previous format. The crosshair
 button switches to framing: drag to pan, scroll to zoom, double-click to reset, Escape to leave.
-The camera thread keeps only the newest frame. Blur works on a small shaped copy of that frame.
+One thread reads camera frames as they arrive and a second decodes only the newest one, so frames
+never wait in the camera driver while a slow frame is decoded (that wait can make the picture
+late, so the microphone seems early). A clap test showed that lag. The fix ships in 0.1.1 and Lex
+judged it by eye; a measured repeat clap test is still to come (see
+`docs/experiments/2026-12-03-picture-lags-behind-the-sound.md`). Blur works on a small shaped copy
+of that frame.
 The sliders also take arrow, Home and End keys. The custom colour field takes native text input,
 including IME composition, and applies on Enter.
 
@@ -69,8 +74,8 @@ uninstallation do not remove 0.9.0 or either settings folder. These test builds 
 0.9.0 and cleaning up its old login entry are a later decision.
 
 Real camera quality, hot-plug recovery and effect appearance still need Windows and Mac hardware
-checks; Linux tests exercise the portable rules and drawing inputs. Resampling remains on the
-capture thread, so 2160p smoothness and full-app size/startup/memory claims need real-camera
+checks; Linux tests exercise the portable rules and drawing inputs. Decoding and resampling run
+on the decode thread, so 2160p smoothness and full-app size/startup/memory claims need real-camera
 measurements. Electron's camera ids are origin-specific; a copied selection falls back to a
 matching camera label, then the default if that is unavailable or ambiguous. Rust selections use
 the native device's stable id afterwards.
