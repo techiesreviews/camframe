@@ -147,7 +147,7 @@ jobs:
             <key>CFBundleIdentifier</key><string>review.techies.camframe.rust</string>
             <key>CFBundleName</key><string>CamFrame Rust</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>CFBundleShortVersionString</key><string>0.1.1</string>
             <key>CFBundleVersion</key><string>1</string>
             <key>LSMinimumSystemVersion</key><string>12.0</string>
             <key>LSUIElement</key><true/>
@@ -169,12 +169,12 @@ jobs:
           rust/target/release/check-panel-text verification-macos/packaged-app/camera-panel.png
           cp rust/README.md dist/README.txt
           cp LICENSE dist/LICENSE.txt
-          (cd dist && ditto -c -k --keepParent "CamFrame Rust.app" "CamFrame-Rust-0.1.0-macOS-${{ matrix.arch }}-beta.zip")
+          (cd dist && ditto -c -k --keepParent "CamFrame Rust.app" "CamFrame-Rust-0.1.1-macOS-${{ matrix.arch }}-beta.zip")
           mkdir -p dist/dmg
           cp -R "$app" dist/dmg/
           ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname "CamFrame Rust beta" -srcfolder dist/dmg -ov -format UDZO "dist/CamFrame-Rust-0.1.0-macOS-${{ matrix.arch }}-beta.dmg"
-          hdiutil verify "dist/CamFrame-Rust-0.1.0-macOS-${{ matrix.arch }}-beta.dmg"
+          hdiutil create -volname "CamFrame Rust beta" -srcfolder dist/dmg -ov -format UDZO "dist/CamFrame-Rust-0.1.1-macOS-${{ matrix.arch }}-beta.dmg"
+          hdiutil verify "dist/CamFrame-Rust-0.1.1-macOS-${{ matrix.arch }}-beta.dmg"
           rm -rf dist/dmg
           rm -rf "$app"
           ls -l dist

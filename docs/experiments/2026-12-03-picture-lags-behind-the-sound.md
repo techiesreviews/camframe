@@ -2,7 +2,7 @@
 
 - **Date started:** 2026-12-03
 - **Owner:** agent (Claude Opus 5.5) for Orbit TOOLS-523
-- **Status:** Running (the fix lands in `dev` with PR #78; it waits for a repeat clap test on a real camera)
+- **Status:** Running (the fix landed in `dev` with PR #78 and ships in Rust app 0.1.1; Lex judged a clap test with the fix by eye, with the computer and settings not written down, so it still waits for a measured repeat clap test on a real camera)
 - **Related issue/PR/ADR:** Orbit TOOLS-523; PR https://github.com/techiesreviews/camframe/pull/78; `docs/verification/runs/2026-12-02-rust-v0.1.0-no-go.md` (Lex: "sometimes it feels like the sound lags behind"); ADR 0028 (the Electron 0.9.0 camera delay, 17 ms p50)
 - **Baseline commit/version:** `6e61328` on `dev`, Rust app 0.1.0
 
@@ -96,4 +96,4 @@ How old the picture is when CamFrame shows it, CamFrame's part only (median, max
 
 ## Disposition
 
-Running, on purpose: the record cannot be Adopted until a camera shows the fix works. Variant A lands in `dev` with PR #78 (no release yet). The timing test stays in `camera.rs` as an ignored test; the queue model is `docs/experiments/2026-12-03-picture-lag-model.py`. Next step: a repeat clap test on Lex's setup with a build of `dev`, at the usual settings and at 2160p in Full screen; then mark this record Adopted (picture within about one frame of the sound) or Rejected.
+Running, on purpose: the record cannot be Adopted until a camera shows the fix works. Variant A landed in `dev` with PR #78 and ships in Rust app 0.1.1 (`docs/verification/runs/2026-12-05-rust-v0.1.1-go.md`). Lex judged his clap test with the fix by eye and accepted that, with the computer and settings not written down, as check 8 of the 0.1.1 Go; that is not a measured result, so it does not settle this record. The timing test stays in `camera.rs` as an ignored test; the queue model is `docs/experiments/2026-12-03-picture-lag-model.py`. Next step: a repeat clap test on Lex's setup with a build of `dev`, at the usual settings and at 2160p in Full screen; then mark this record Adopted (picture within about one frame of the sound) or Rejected.
