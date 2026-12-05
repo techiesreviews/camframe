@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "camframe-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "serde",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "camframe-rust"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "accesskit",
  "anyhow",
