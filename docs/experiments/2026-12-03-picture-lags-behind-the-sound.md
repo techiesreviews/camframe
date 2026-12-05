@@ -78,7 +78,7 @@ How old the picture is when CamFrame shows it, CamFrame's part only (median, max
 | Variant | Automated evidence | Manual evidence | Outcome |
 | --- | --- | --- | --- |
 | Baseline | timing test and queue model above | Lex: "sometimes it feels like the sound lags behind" (platform not recorded); Lex's clap test on 2026-12-05 at 2160p in Full screen: the picture 0.15–0.19 s after the sound | the picture is late, as the model predicts once the work per frame is longer than the frame time (Windows 100–400 ms, Mac 40–140 ms in the model) |
-| A | the eleven new unit tests pass in `kit rust` (cargo test and Clippy); the timing probe is ignored there and was run by hand; `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a repeat clap test on Lex's setup |
+| A | the eleven new unit tests pass in `kit rust` (cargo test and Clippy); the timing probe is ignored there and was run by hand; `kit unit --affected` finds no JavaScript test affected | Lex judged a clap test with the fix by eye (2026-12-05, computer and settings not written down); not measured | waits for a measured repeat clap test on Lex's setup |
 
 ## Interpretation
 
