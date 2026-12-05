@@ -2,8 +2,8 @@
 
 - **Date started:** 2026-12-03
 - **Owner:** agent (Claude Opus 5.5) for Orbit TOOLS-523
-- **Status:** Running (the fix is on a draft PR; it waits for a real-camera check)
-- **Related issue/PR/ADR:** Orbit TOOLS-523; draft PR https://github.com/techiesreviews/camframe/pull/78; `docs/verification/runs/2026-12-02-rust-v0.1.0-no-go.md` (Lex: "sometimes it feels like the sound lags behind"); ADR 0028 (the Electron 0.9.0 camera delay, 17 ms p50)
+- **Status:** Running (the fix lands in `dev` with PR #78; it waits for a repeat clap test on a real camera)
+- **Related issue/PR/ADR:** Orbit TOOLS-523; PR https://github.com/techiesreviews/camframe/pull/78; `docs/verification/runs/2026-12-02-rust-v0.1.0-no-go.md` (Lex: "sometimes it feels like the sound lags behind"); ADR 0028 (the Electron 0.9.0 camera delay, 17 ms p50)
 - **Baseline commit/version:** `6e61328` on `dev`, Rust app 0.1.0
 
 ## Question
@@ -50,50 +50,17 @@ The JPEG test frames were made with Pillow (quality 85, 4:2:2), like a webcam's 
 ## Variants
 
 - **Baseline:** one thread reads, decodes, frames and shows each frame before reading the next.
-- **A, newest frame (commits `fb4300f`, `e52731c`, `32f4dde`, `e43f295` and `a1dc6c8`; draft PR https://github.com/techiesreviews/camframe/pull/78):** the capture thread keeps opening, switching and reading the camera. It hands each frame (a fast copy) to a one-frame `FrameHandoff`; a new frame replaces one that was not decoded yet. A second thread, `camframe-decode`, started with `std::thread::scope` inside `run_webcam_loop`, decodes, frames and shows the newest frame. Frames that could not be decoded are counted on the handoff; after 30 in a row the message shows at once, with the same words as before, and the capture thread stops the camera after its next read and reopens it a second later; the count is cleared only when a camera opens, so until then the decode thread skips frames and a good frame cannot hide the message. A frame waiting in the handoff is dropped when its camera is stopped or switched, and the handoff is closed even if the capture thread panics, so quitting cannot hang.
+- **A, newest frame (PR https://github.com/techiesreviews/camframe/pull/78):** the capture thread keeps opening, switching and reading the camera. It hands each frame (a fast copy) to a one-frame `FrameHandoff`; a new frame replaces one that was not decoded yet. A second thread, `camframe-decode`, started with `std::thread::scope` inside `run_webcam_loop`, decodes, frames and shows the newest frame. Each frame carries a camera session number. Stopping, switching or opening a camera starts a new session, drops the waiting frame and clears the bad-frame count. The decode thread decodes without holding the handoff's lock, then shows the frame only while it holds the lock and only if the session has not changed, so a frame that was being decoded during a switch is thrown away instead of shown over the new camera. Frames that could not be decoded are counted on the handoff; after 30 in a row the message shows at once, with the same words as before, and the decode thread skips frames until a new session starts, so a good frame cannot hide the message. The capture thread then gives up on its next read, whether that read worked or failed, starts a new session, stops the camera and reopens it a second later. The handoff is closed even if the capture thread panics, so quitting cannot hang.
 
 ## Method
 
 1. Timing: `cargo test --release -p camframe-rust frame_work_timing -- --ignored --nocapture` in `rust/` (set `CAMFRAME_JPEG_DIR` to a folder with `frame-720.jpg`, `frame-1080.jpg` and `frame-2160.jpg` for MJPEG). The test is in `rust/app/src/camera.rs` and is ignored in normal runs because it measures the machine it runs on.
-2. Queue model: the script below simulates 20 s of camera frames for each case, skips the first quarter, and reports how old the shown frame is when CamFrame shows it (median and maximum). It assumes 4 driver buffers on Windows; the real number depends on the driver. Variant A uses one model ("newest") for both systems: its reading thread asks for the next frame as soon as it has handed one over, so frames no longer pile up in the driver on either system, and the macOS "oldest waiting frame" rule has at most one frame to choose from.
-3. Unit tests (automated, in `camera.rs`): the handoff keeps only the newest of three frames; when two frames wait, only the newer one is decoded and shown; a waiting decoder wakes for a new frame and for the end of reading; the bad-frame count reaches the limit after 30 bad frames, the failed-camera message shows at that moment, one good frame below the limit resets the count, and a good frame after the limit is not shown and still makes the reading thread give up; a frame waiting when the camera is switched is not shown; a panic while reading still ends the decoder; and the reading thread's decision (`judge_read`) gives up with the failed-camera message once that limit is reached, gives up on 30 read errors in a row with their own message, and resets the read errors after a good read.
-4. Not possible here: this Linux machine has no camera, and the Windows and macOS CI runners have none either, so no real-camera measurement was made.
+2. Queue model: `python3 docs/experiments/2026-12-03-picture-lag-model.py` simulates 20 s of camera frames for each case, skips the first quarter, and reports how old the shown frame is when CamFrame shows it (median and maximum). It assumes 4 driver buffers on Windows; the real number depends on the driver. Variant A uses one model ("newest") for both systems: its reading thread asks for the next frame as soon as it has handed one over, so frames no longer pile up in the driver on either system, and the macOS "oldest waiting frame" rule has at most one frame to choose from.
+3. Unit tests (automated, in `camera.rs`): the handoff keeps only the newest of three frames; when two frames wait, only the newer one is decoded and shown; a waiting decoder wakes for a new frame and for the end of reading; the bad-frame count reaches the limit after 30 bad frames, the failed-camera message shows at that moment, one good frame below the limit resets the count, and a good frame after the limit is not shown and still makes the reading thread give up; a frame waiting when the camera is switched is not shown; a frame that is being decoded when the camera is switched is not shown either; a bad frame from the previous camera neither counts against the new camera nor replaces its "live" status; a panic while reading still ends the decoder; and the reading thread's decision (`judge_read`) gives up with the failed-camera message once that limit is reached, also when the read itself failed, gives up on 30 read errors in a row with their own message, and resets the read errors after a good read.
+4. Clap test before the fix (Lex, 2026-12-05, 2160p in Full screen): the picture came 0.15–0.19 s after the sound.
+5. Not possible here: this Linux machine has no camera, and the Windows and macOS CI runners have none either, so no real-camera measurement of the fix was made.
 
-```python
-import statistics
-def sim(interval, t_proc, mode, n_buf=4, seconds=20):
-    caps = [i*interval for i in range(int(seconds*1000/interval))]
-    queue, ages, t, ci = [], [], 0.0, 0
-    while ci < len(caps) or queue:
-        while ci < len(caps) and caps[ci] <= t:
-            if not (mode == "fifo" and len(queue) >= n_buf):  # full driver drops the new frame
-                queue.append(caps[ci])
-            ci += 1
-        if not queue:
-            if ci >= len(caps): break
-            t = caps[ci]; continue
-        if mode == "fifo": frame = queue.pop(0)                  # Windows
-        elif mode == "oldest_drain": frame = queue[0]; queue.clear()  # macOS
-        else: frame = queue[-1]; queue.clear()                   # variant A
-        t += t_proc
-        ages.append(t - frame)
-    ages = ages[len(ages)//4:]
-    return statistics.median(ages), max(ages)
-
-cases = [  # camera frame time in ms, work per frame in ms
-    ("720p MJPEG, bubble", 1000/60, 5.0),
-    ("1080p MJPEG, bubble with glow", 1000/60, 12.4),
-    ("1080p NV12/YUYV, full screen with glow", 1000/60, 15.3),
-    ("the same, CPU 1.5x slower", 1000/60, 23.0),
-    ("2160p MJPEG, bubble", 1000/30, 40.6),
-    ("2160p NV12, full screen", 1000/30, 80.0),
-]
-for name, interval, work in cases:
-    print(name, *("%.0f (%.0f)" % sim(interval, work, mode)
-                  for mode in ("fifo", "oldest_drain", "newest")), sep=" | ")
-```
-
-Run it with `python3 model.py`; it prints the rows of the first results table below, in the same order and columns.
+The queue model prints the rows of the first results table below, in the same order and columns. Where the maximum equals the median, the table shows one number.
 
 ## Results
 
@@ -110,15 +77,15 @@ How old the picture is when CamFrame shows it, CamFrame's part only (median, max
 
 | Variant | Automated evidence | Manual evidence | Outcome |
 | --- | --- | --- | --- |
-| Baseline | timing test and queue model above | Lex: "sometimes it feels like the sound lags behind" (platform not recorded) | delay grows to 100–400 ms on Windows once the work per frame is longer than the frame time |
-| A | the seven new unit tests (plus the ignored timing probe) pass in `kit rust` (cargo test and Clippy); `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a clap test on Lex's setup |
+| Baseline | timing test and queue model above | Lex: "sometimes it feels like the sound lags behind" (platform not recorded); Lex's clap test on 2026-12-05 at 2160p in Full screen: the picture 0.15–0.19 s after the sound | the picture is late, as the model predicts once the work per frame is longer than the frame time (Windows 100–400 ms, Mac 40–140 ms in the model) |
+| A | the ten new unit tests (plus the ignored timing probe) pass in `kit rust` (cargo test and Clippy); `kit unit --affected` finds no JavaScript test affected | not run (no camera here) | waits for a repeat clap test on Lex's setup |
 
 ## Interpretation
 
 - At the default setting (720p bubble) on a fast CPU, CamFrame adds about 5 ms and nothing queues. The problem starts only when the work for one frame takes longer than the camera's frame time: higher quality, full screen, glow, a capture card's raw formats, or OBS encoding on the same CPU. That fits "sometimes".
 - Once it starts, Windows shows frames in order, 100–400 ms old, and stays that far behind for as long as the work stays slow. The Mac shows the oldest waiting frame, 40–140 ms old. Variant A cuts the Windows numbers to about 30–95 ms (31, 57 and 93 ms) and the Mac numbers by up to a third (38, 65 and 140 ms become 31, 57 and 93 ms); it cannot make a frame that takes 80 ms to decode show sooner than 80 ms.
-- The direction matters. A late picture makes the sound seem early. If Lex really hears the sound late, compared with his lips, the cause is outside CamFrame's picture path, for example an audio sync offset in OBS or a microphone delay. A clap test tells the two apart.
-- Not proven: the number of driver buffers on Lex's camera (4 is assumed), the speed of Lex's CPU, which camera format and quality he used, and whether he streamed from Windows or the Mac.
+- The direction matters. A late picture makes the sound seem early. If the sound were late compared with the lips, the cause would be outside CamFrame's picture path, for example an audio sync offset in OBS or a microphone delay. Lex's clap test on 2026-12-05 settled this: the picture was 0.15–0.19 s late, at 2160p in Full screen, the case where the model shows frames waiting in the driver.
+- Not proven: the number of driver buffers on Lex's camera (4 is assumed), the speed of Lex's CPU, the camera format, and whether he streamed from Windows or the Mac.
 
 ## Clap test (for the real-camera check)
 
@@ -129,4 +96,4 @@ How old the picture is when CamFrame shows it, CamFrame's part only (median, max
 
 ## Disposition
 
-Running. Variant A is on a draft PR into `dev` (not landed). The timing test stays in `camera.rs` as an ignored test; the queue model is the script above. Next step: a clap test on Lex's setup at the usual settings and at the highest quality, before and after the fix; then mark this record Adopted or Rejected.
+Running, on purpose: the record cannot be Adopted until a camera shows the fix works. Variant A lands in `dev` with PR #78 (no release yet). The timing test stays in `camera.rs` as an ignored test; the queue model is `docs/experiments/2026-12-03-picture-lag-model.py`. Next step: a repeat clap test on Lex's setup with a build of `dev`, at the usual settings and at 2160p in Full screen; then mark this record Adopted (picture within about one frame of the sound) or Rejected.
