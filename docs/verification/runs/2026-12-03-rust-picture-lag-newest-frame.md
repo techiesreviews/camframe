@@ -1,6 +1,6 @@
 # Verification run: Rust app 0.1.0, decode only the newest camera frame — 2026-12-03
 
-- **Commit:** `e7e0891` (last code change) on `build/tools-523-camframe-sound-lags-behind-the-picture`, with `dev` merged in at `952e714`; the commits after it change only documentation
+- **Commit:** `a2f4c5c` (last code change) on `build/tools-523-camframe-sound-lags-behind-the-picture`, with `dev` merged in at `952e714`; the commits after it change only documentation
 - **Version:** 0.1.0 (unchanged; not released)
 - **Observer:** agent (Claude Opus 5.5)
 - **Environment:** Linux 7.0, AMD Ryzen 9 8945HS, for the local checks and timings
