@@ -6,12 +6,12 @@ its first start. CamFrame 0.9.0 stays the main download.
 
 ## What is new
 
-- The picture falls behind the sound much less. In 0.1.0, during a live stream or recording, the
+- The picture falls behind the sound less. In 0.1.0, during a live stream or recording, the
   camera picture could fall behind the sound, mostly at high quality or in Full screen. CamFrame
   Rust now takes each camera frame as it arrives and prepares only the newest one, so old frames no
   longer pile up and make the picture late.
-- At the highest quality or in Full screen on a slower computer, the picture can still be a few
-  frames behind the sound.
+- At the highest quality (2160p) or in Full screen, the picture can still be a few frames behind
+  the sound, more on a slower computer.
 
 ## Which file to download
 
