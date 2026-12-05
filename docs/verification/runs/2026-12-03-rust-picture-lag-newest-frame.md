@@ -9,15 +9,15 @@
 
 ## What changed
 
-`rust/app/src/camera.rs`: the capture thread now only opens, switches and reads the camera, and hands each frame to a one-frame `FrameHandoff`. A new frame replaces one that was not decoded yet. A decode thread (`camframe-decode`, scoped inside `run_webcam_loop`) decodes, frames and shows the newest frame. Each frame carries a camera session number; stopping, switching or opening a camera starts a new session, drops the waiting frame and clears the bad-frame count. The decode thread decodes without the handoff's lock and shows the result only under the lock and only if the session is unchanged, so neither a frame nor a failure message from the old camera can appear after a switch. Frames that cannot be decoded are counted on the handoff; at 30 in a row the same message as before shows at once, the decode thread skips frames until a new session, and the capture thread gives up on its next read (worked or failed), stops the camera and reopens it. A guard closes the handoff even if the capture thread panics. Before, one thread did all of this per frame, so frames waited in the camera driver whenever the work took longer than one frame time.
+`rust/app/src/camera.rs`: the capture thread now only opens, switches and reads the camera, and hands each frame to a one-frame `FrameHandoff`. A new frame replaces one that was not decoded yet. A decode thread (`camframe-decode`, scoped inside `run_webcam_loop`) decodes, frames and shows the newest frame. Each frame carries a camera session number; stopping, switching or opening a camera starts a new session, drops the waiting frame and clears the bad-frame count. The decode thread decodes without the handoff's lock and shows the result only under the lock and only if the session is unchanged, so neither a frame nor a failure message from the old camera can appear after a switch. A quality switch on the same camera always ends by showing the camera as live, so a failure message shown just before it cannot stay over the working camera. Frames that cannot be decoded are counted on the handoff; at 30 in a row the same message as before shows at once, the decode thread skips frames until a new session, and the capture thread gives up on its next read (worked or failed), stops the camera and reopens it. A guard closes the handoff even if the capture thread panics. Before, one thread did all of this per frame, so frames waited in the camera driver whenever the work took longer than one frame time.
 
 ## Automated checks
 
 | Command | Result | Counts/duration | Evidence/notes |
 | --- | --- | --- | --- |
 | `kit doctor` | Pass | 12/12 checks | after merging `dev` in |
-| New tests before the change | Fail (as expected) | compile errors, then three failing tests | first `FrameHandoff` and `decode_newest_frames` did not exist; later the three session tests failed before the session fix |
-| `kit rust` (cargo fmt, cargo test, clippy `-D warnings`) | Pass | camframe-rust 45 passed, 1 ignored | after the session fix; the ignored test is the timing probe |
+| New tests before the change | Fail (as expected) | compile errors, then three failing tests | first `FrameHandoff` and `decode_newest_frames` did not exist; later the three new tests failed before the session fix, and the quality-switch test failed before its fix |
+| `kit rust` (cargo fmt, cargo test, clippy `-D warnings`) | Pass | camframe-rust 46 passed, 1 ignored | after the quality-switch fix; the ignored test is the timing probe |
 | `git diff --check origin/dev...HEAD` | Pass | no output | whitespace check |
 | Queue model (`python3 docs/experiments/2026-12-03-picture-lag-model.py`) | Ran | six rows | the same numbers as the experiment's results table |
 | `kit unit --affected` | Pass | none affected | the JavaScript tests do not cover the Rust app |
@@ -28,13 +28,14 @@ New unit tests in `camera.rs`:
 - `the_frame_handoff_keeps_only_the_newest_frame`
 - `decoding_skips_frames_that_a_newer_frame_replaced`
 - `bad_frames_in_a_row_make_the_camera_give_up_and_a_good_frame_resets_the_count` (it also checks that the message shows at the 30th bad frame, and that a good frame after it is not shown and the reading thread still gives up; this part failed before its fix)
-- `a_waiting_decoder_wakes_for_a_new_frame_and_for_close` (guards against a hang on quit)
+- `a_waiting_decoder_wakes_for_a_new_frame_and_for_close` (guards against a hang on quit; it waits until the decoder is really blocked before each wake-up)
 - `a_frame_from_the_previous_camera_is_dropped_on_a_switch`
 - `a_reading_thread_that_panics_still_ends_the_decoder`
 - `the_reading_thread_gives_up_on_read_errors_or_on_too_many_bad_frames` (tests `judge_read`, the reading thread's decision taken out of the loop)
 - `a_frame_being_decoded_during_a_switch_is_not_shown` (failed before the session fix)
 - `a_bad_frame_from_the_previous_camera_does_not_hide_the_new_camera` (failed before the session fix)
 - `the_reading_thread_gives_up_on_too_many_bad_frames_also_when_a_read_fails` (failed before its fix)
+- `a_quality_switch_after_the_failure_message_shows_the_camera_again` (failed before its fix)
 
 ## Build and artifact checks
 
