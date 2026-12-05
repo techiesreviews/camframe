@@ -1,5 +1,6 @@
 //! Inline controls using the same measurements, hierarchy and controls as 0.9.0.
 use super::*;
+use camframe_core::chrome::{ScrollTrack, TrackPress};
 use camframe_core::settings::{FrameEffect, Resolution};
 use serde_json::{Value, json};
 
@@ -370,13 +371,13 @@ impl BubbleOverlay {
     pub(super) fn update_settings_scroll(&mut self, y: f32, cx: &mut Context<Self>) {
         let Some(grab) = self.settings_scroll_drag else { return };
         let bounds = self.settings_scroll.bounds();
-        let height = f32::from(bounds.size.height).max(1.0);
-        let max = f32::from(self.settings_scroll.max_offset().y).max(0.0);
-        let arrows = scrollbar_arrow_extent();
-        let track = (height - arrows * 2.0).max(1.0);
-        let thumb = (track * height / (height + max)).max(18.0).min(track);
-        let share = ((y - f32::from(bounds.top()) - arrows - grab) / (track - thumb).max(1.0)).clamp(0.0, 1.0);
-        self.settings_scroll.set_offset(point(px(0.0), px(-share * max)));
+        let track = ScrollTrack::new(
+            f32::from(bounds.size.height),
+            f32::from(self.settings_scroll.max_offset().y),
+            scrollbar_arrow_extent(),
+        );
+        let offset = track.drag(y - f32::from(bounds.top()), grab);
+        self.settings_scroll.set_offset(point(px(0.0), px(offset)));
         self.settings_scroll_until = self.now_ms() + 750;
         cx.notify();
     }
@@ -635,15 +636,10 @@ impl BubbleOverlay {
         let overlay = mode == Scrollbar::Overlay;
         let bar_width = if overlay { 10.0 } else { scrollbar_width() };
         let height = scroll_height.max(1.0);
-        let arrows = scrollbar_arrow_extent();
-        let track = (height - arrows * 2.0).max(1.0);
-        let thumb = (track * height / (height + max_scroll.max(0.0))).max(18.0).min(track);
-        let top = arrows
-            + if max_scroll > 0.0 {
-                -f32::from(self.settings_scroll.offset().y) / max_scroll * (track - thumb)
-            } else {
-                0.0
-            };
+        let track = ScrollTrack::new(scroll_height, max_scroll, scrollbar_arrow_extent());
+        let shown_offset = f32::from(self.settings_scroll.offset().y);
+        let thumb = track.thumb();
+        let top = track.thumb_top(shown_offset);
         panel.child(
             div()
                 .id("settings-scrollbar")
@@ -669,27 +665,20 @@ impl BubbleOverlay {
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         let local = f32::from(event.position.y) - f32::from(this.settings_scroll.bounds().top());
-                        if local >= top && local <= top + thumb && max_scroll > 0.0 {
-                            this.settings_scroll_drag = Some(local - top);
-                            this.update_settings_scroll(f32::from(event.position.y), cx);
-                        } else {
-                            let delta = if local < arrows {
-                                20.0
-                            } else if local > height - arrows {
-                                -20.0
-                            } else if local < top {
-                                height
-                            } else {
-                                -height
-                            };
-                            let offset =
-                                (f32::from(this.settings_scroll.offset().y) + delta).clamp(-max_scroll.max(0.0), 0.0);
-                            this.settings_scroll.set_offset(point(px(0.0), px(offset)));
-                            cx.notify();
+                        match track.press(local, shown_offset) {
+                            TrackPress::Grab(grab) => {
+                                this.settings_scroll_drag = Some(grab);
+                                this.update_settings_scroll(f32::from(event.position.y), cx);
+                            }
+                            TrackPress::ScrollBy(delta) => {
+                                let offset = track.scroll_by(f32::from(this.settings_scroll.offset().y), delta);
+                                this.settings_scroll.set_offset(point(px(0.0), px(offset)));
+                                cx.notify();
+                            }
                         }
                     }),
                 )
-                .when(max_scroll > 0.0, |bar| {
+                .when(track.scrolls(), |bar| {
                     bar.child(
                         div()
                             .absolute()
