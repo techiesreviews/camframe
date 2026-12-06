@@ -348,7 +348,7 @@ impl BubbleOverlay {
         let row_width = if grid { (available - 6.0) / 2.0 } else { available };
         let removal = self.scene_edits.removal_preview(now);
         for slot in 0..self.settings.presets.len() + usize::from(removal.is_some()) {
-            if let Some((scene, index, remaining)) = removal
+            if let Some((scene, index, share)) = removal
                 && slot == index
             {
                 list = list.child(
@@ -387,7 +387,7 @@ impl BubbleOverlay {
                                     .bottom_0()
                                     .left_0()
                                     .h(px(2.0))
-                                    .w(gpui::relative(remaining as f32 / 6000.0))
+                                    .w(gpui::relative(share))
                                     .bg(rgb(0xa1a1aa)),
                             )
                         }),
@@ -398,8 +398,8 @@ impl BubbleOverlay {
             let scene = &self.settings.presets[i];
             let active = scene.id == self.active_scene_id;
             let focused = self.scene_focus[i].contains_focused(window, cx);
-            let undo = self.scene_edits.change_remaining(&scene.id, now);
-            let saved_flash = undo.is_some_and(|remaining| remaining > 8200);
+            let undo = self.scene_edits.change_share(&scene.id, now);
+            let saved_flash = self.scene_edits.just_saved(&scene.id, now);
             let scene_id = scene.id.clone();
             let current = geometry::window_size(self.settings.shape, self.size())
                 .at(self.settings.position.unwrap_or(primary.origin()));
@@ -704,7 +704,7 @@ impl BubbleOverlay {
                         );
                 }
             }
-            if let Some(remaining) = undo {
+            if let Some(share) = undo {
                 row = row
                     .child(
                         self.scene_icon(
@@ -721,13 +721,7 @@ impl BubbleOverlay {
                     )
                     .when(!cx.reduce_motion(), |row| {
                         row.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .left_0()
-                                .h(px(2.0))
-                                .w(gpui::relative(remaining as f32 / 10000.0))
-                                .bg(rgb(0xa1a1aa)),
+                            div().absolute().bottom_0().left_0().h(px(2.0)).w(gpui::relative(share)).bg(rgb(0xa1a1aa)),
                         )
                     });
             }

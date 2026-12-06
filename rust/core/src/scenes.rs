@@ -208,6 +208,13 @@ pub fn apply_scene(
     }
 }
 
+/// How long "Undo changes" stays offered after the last edit that followed into a Scene.
+const CHANGE_UNDO_MS: u64 = 10_000;
+/// How long "Undo delete" stays offered after a Scene is deleted.
+const DELETE_UNDO_MS: u64 = 6_000;
+/// How long a Scene shows its "saved" flash after an edit followed into it.
+const SAVED_FLASH_MS: u64 = 1_800;
+
 struct Change {
     scene: Scene,
     look: crate::settings::SceneSettings,
@@ -247,10 +254,22 @@ impl SceneEdits {
             None
         }
     }
-    pub fn removal_preview(&self, now: u64) -> Option<(&Scene, usize, u64)> {
-        self.removal.as_ref().filter(|r| now < r.until).map(|r| (&r.scene, r.index, r.until - now))
+    /// The deleted Scene, where it stood, and the share (1.0 down to 0.0) of its undo time left.
+    pub fn removal_preview(&self, now: u64) -> Option<(&Scene, usize, f32)> {
+        self.removal
+            .as_ref()
+            .filter(|r| now < r.until)
+            .map(|r| (&r.scene, r.index, (r.until - now) as f32 / DELETE_UNDO_MS as f32))
     }
-    pub fn change_remaining(&self, id: &str, now: u64) -> Option<u64> {
+    /// The share (1.0 down to 0.0) of the Scene's "Undo changes" time left, if it is offered.
+    pub fn change_share(&self, id: &str, now: u64) -> Option<f32> {
+        self.change_remaining(id, now).map(|remaining| remaining as f32 / CHANGE_UNDO_MS as f32)
+    }
+    /// True for a short moment after an edit followed into the Scene.
+    pub fn just_saved(&self, id: &str, now: u64) -> bool {
+        self.change_remaining(id, now).is_some_and(|remaining| remaining > CHANGE_UNDO_MS - SAVED_FLASH_MS)
+    }
+    fn change_remaining(&self, id: &str, now: u64) -> Option<u64> {
         self.change.as_ref().filter(|c| c.scene.id == id && now < c.until).map(|c| c.until - now)
     }
     pub fn can_undo_change(&self, id: &str, now: u64) -> bool {
@@ -279,9 +298,10 @@ impl SceneEdits {
         if let Some(change) = &mut self.change
             && change.scene.id == id
         {
-            change.until = now + 10000;
+            change.until = now + CHANGE_UNDO_MS;
         } else {
-            self.change = Some(Change { scene: scene.clone(), look: before.scene_settings(), until: now + 10000 });
+            self.change =
+                Some(Change { scene: scene.clone(), look: before.scene_settings(), until: now + CHANGE_UNDO_MS });
         }
         let settings = if scene.layout.is_some() {
             next.scene_settings()
@@ -319,7 +339,8 @@ impl SceneEdits {
     }
     pub fn delete(&mut self, settings: &Settings, id: &str, active: bool, now: u64) -> Option<Settings> {
         let index = settings.presets.iter().position(|s| s.id == id)?;
-        self.removal = Some(Removal { scene: settings.presets[index].clone(), index, active, until: now + 6000 });
+        self.removal =
+            Some(Removal { scene: settings.presets[index].clone(), index, active, until: now + DELETE_UNDO_MS });
         let scenes = settings.presets.iter().filter(|s| s.id != id).cloned().collect::<Vec<_>>();
         Some(with_scenes(settings, &scenes))
     }
@@ -354,14 +375,32 @@ mod tests {
         let changed = edits.follow(&settings, next, &id, &json!({"shape":"portrait"}), 10);
         let _deleted = edits.delete(&changed, &other, false, 20).unwrap();
         assert_eq!(edits.undo_target(&id, 30), Some(UndoKind::Delete));
-        assert_eq!(edits.removal_preview(30).map(|(_, i, remaining)| (i, remaining)), Some((1, 5990)));
-        assert_eq!(edits.change_remaining(&id, 30), Some(9980));
+        assert_eq!(edits.removal_preview(30).map(|(_, i, share)| (i, share)), Some((1, 5990.0 / 6000.0)));
+        assert_eq!(edits.change_share(&id, 30), Some(9980.0 / 10000.0));
         assert!(edits.removal_preview(6020).is_none());
         assert_eq!(edits.undo_target(&id, 6020), Some(UndoKind::Change));
         assert_eq!(edits.undo_target("another", 6020), None);
-        assert_eq!(edits.change_remaining("another", 30), None);
+        assert_eq!(edits.change_share("another", 30), None);
         assert_eq!(edits.undo_target(&id, 10010), None);
-        assert_eq!(edits.change_remaining(&id, 10010), None);
+        assert_eq!(edits.change_share(&id, 10010), None);
+    }
+
+    #[test]
+    fn a_followed_edit_flashes_saved_for_its_first_moment_and_restarts_on_the_next_edit() {
+        let (settings, id) = save_look(&Settings::default(), "Desk", "desk").unwrap();
+        let mut edits = SceneEdits::default();
+        assert!(!edits.just_saved(&id, 0));
+        let next = settings.with_patch(&json!({"shape":"portrait"}));
+        let changed = edits.follow(&settings, next, &id, &json!({"shape":"portrait"}), 1000);
+        assert!(edits.just_saved(&id, 1000));
+        assert!(edits.just_saved(&id, 2799));
+        assert!(!edits.just_saved(&id, 2800));
+        assert!(!edits.just_saved("another", 1000));
+        assert_eq!(edits.change_share(&id, 6000), Some(0.5));
+        let again = changed.with_patch(&json!({"shape":"landscape"}));
+        edits.follow(&changed, again, &id, &json!({"shape":"landscape"}), 5000);
+        assert!(edits.just_saved(&id, 5000));
+        assert_eq!(edits.change_share(&id, 5000), Some(1.0));
     }
 
     #[test]
