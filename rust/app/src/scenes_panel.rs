@@ -1,6 +1,9 @@
 //! Scenes UI, dialogs and the window adapter around the portable Scene library.
 use super::*;
-use camframe_core::{scenes, settings::SceneView};
+use camframe_core::{
+    scenes,
+    settings::{SCENE_LIMIT, SceneView},
+};
 use settings_panel::Control;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,7 +224,7 @@ impl BubbleOverlay {
                 self.save_now();
             }
             SceneAction::SaveOpen => {
-                if self.settings.presets.len() < 6 {
+                if self.settings.presets.len() < SCENE_LIMIT {
                     self.scene_save_open = true;
                     self.scene_status.clear();
                     self.scene_status_action = None;
@@ -755,7 +758,7 @@ impl BubbleOverlay {
                 list = list.child(div().text_color(rgb(0xf97316)).child(self.scene_status.clone()));
             }
         } else {
-            let full = self.settings.presets.len() >= 6;
+            let full = self.settings.presets.len() >= SCENE_LIMIT;
             let mut add = self
                 .control("save-scene".into(), String::new(), false, Control::Scene(SceneAction::SaveOpen), cx)
                 .w(px(if grid { row_width } else { available }))
