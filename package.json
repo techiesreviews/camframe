@@ -17,6 +17,7 @@
     "probe:camera": "node scripts/camera-latency.mjs"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "electron": "44.11.3",
     "electron-builder": "26.18.1",
     "playwright-core": "1.63.0",

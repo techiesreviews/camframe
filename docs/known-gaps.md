@@ -49,6 +49,8 @@ The 155 module and static tests (136 behavioral through module interfaces with f
 
 The integration smoke does not prove real camera/driver behavior, native pointer pass-through, global shortcuts, OS accessibility settings/assistive technology, native dialogs, Start at login, installers, or macOS behavior. Use the manual matrix and do not interpret “155 unit + 1 Electron passing” as full application verification. The smoke also runs on a Linux X11/XWayland desktop session (2026-10-11 run), but that is not part of CI.
 
+Since TOOLS-33 every Electron build is compared with its source by `scripts/package-check.mjs` (files, languages, processor, names, SHA-256). Nothing installs or starts a finished download yet.
+
 ## KG-06 — Renderer visual coverage remains incomplete
 
 **Status:** Current-source Windows packaging/inspection and three Electron screenshots pass; final v0.5.0 CI packaging and broader state coverage remain tracked with KG-05 by GitHub issue 22 (`ready-for-agent`).

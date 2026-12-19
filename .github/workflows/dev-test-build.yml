@@ -10,10 +10,11 @@ on:
   workflow_dispatch:
   push:
     branches: [dev]
-  # A change to this file is tried on its own pull request.
+  # A change to this file or to the package check is tried on its own pull request.
   pull_request:
     paths:
       - '.github/workflows/dev-test-build.yml'
+      - 'scripts/package-check.mjs'
 
 permissions:
   contents: read
@@ -30,12 +31,15 @@ jobs:
       matrix:
         include:
           - platform: windows-x64
+            arch: x64
             os: windows-latest
             command: npm.cmd run dist -- --x64
           - platform: macos-arm64
+            arch: arm64
             os: macos-15
             command: npm run dist:mac -- --arm64
           - platform: macos-x64
+            arch: x64
             os: macos-15-intel
             command: npm run dist:mac -- --x64
     runs-on: ${{ matrix.os }}
@@ -57,6 +61,9 @@ jobs:
 
       - name: Build application
         run: ${{ matrix.command }}
+
+      - name: Check the package against the source
+        run: node scripts/package-check.mjs ${{ matrix.arch }}
 
       - name: Upload application
         uses: actions/upload-artifact@v7

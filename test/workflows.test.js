@@ -61,3 +61,14 @@ test('the download list links the builds that worked and names the ones that did
   assert.match(summary, /^- \[CamFrame for Windows\]\(https:\/\/run\/artifacts\/42\)$/m)
   assert.equal(summary.match(/not built, see the failed job/g).length, 5)
 })
+
+test('every Electron build is checked against the source before its downloads are uploaded', () => {
+  for (const name of ['dev-test-build.yml', 'build-desktop.yml']) {
+    const steps = workflow(name)
+    const order = ['run: ${{ matrix.command }}', 'run: node scripts/package-check.mjs ${{ matrix.arch }}', 'name: camframe-${{ matrix.platform }}'].map((line) => steps.indexOf(line))
+    assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], name)
+    const builds = [...steps.matchAll(/- platform: (\S+)\n +arch: (\S+)\n +os: .*\n +command: .* --(\S+)$/gm)]
+    assert.equal(builds.length, 3, name)
+    for (const [, platform, arch, flag] of builds) assert.ok(platform.endsWith(`-${arch}`) && arch === flag, `${name} ${platform}`)
+  }
+})
