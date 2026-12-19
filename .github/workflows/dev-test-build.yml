@@ -23,10 +23,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  camframe-windows:
-    name: CamFrame (Windows)
-    runs-on: windows-latest
+  camframe:
+    name: CamFrame (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            command: npm.cmd run dist -- --x64
+          - platform: macos-arm64
+            os: macos-15
+            command: npm run dist:mac -- --arm64
+          - platform: macos-x64
+            os: macos-15-intel
+            command: npm run dist:mac -- --x64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -41,13 +56,16 @@ jobs:
         run: npm ci
 
       - name: Build application
-        run: npm.cmd run dist -- --x64
+        run: ${{ matrix.command }}
 
       - name: Upload application
         uses: actions/upload-artifact@v7
         with:
-          name: camframe-windows-x64
-          path: dist/*.exe
+          name: camframe-${{ matrix.platform }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
           if-no-files-found: error
           compression-level: 0
 
@@ -63,7 +81,7 @@ jobs:
     name: List the downloads
     # Also when one build failed, so the others can still be found; not when a newer merge stopped this run.
     if: ${{ !cancelled() }}
-    needs: [camframe-windows, rust-windows, rust-macos]
+    needs: [camframe, rust-windows, rust-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -86,6 +104,8 @@ jobs:
             echo 'Sign in to GitHub first. Each link downloads a zip; unpack it and start the app or its installer.'
             echo
             link camframe-windows-x64 'CamFrame for Windows'
+            link camframe-macos-arm64 'CamFrame for Mac (Apple Silicon)'
+            link camframe-macos-x64 'CamFrame for Mac (Intel)'
             link camframe-rust-windows-x64 'CamFrame Rust for Windows'
             link camframe-rust-macos-arm64-beta 'CamFrame Rust for Mac (Apple Silicon)'
             link camframe-rust-macos-x64-beta 'CamFrame Rust for Mac (Intel)'

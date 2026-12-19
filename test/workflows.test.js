@@ -23,14 +23,17 @@ test('checks.yml has a read-only token, no secrets and no build or publish step'
 test('dev-test-build.yml builds every push to dev and can publish nothing', () => {
   assert.match(devTestBuild, /^ {2}push:\n {4}branches: \[dev\]\n/m)
   assert.match(devTestBuild, /^permissions:\n {2}contents: read$/m)
+  assert.match(devTestBuild, /^concurrency:\n {2}group: dev-test-build-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m, 'the newest merge wins')
   assert.doesNotMatch(devTestBuild, /secrets[.:]|: write|gh release|tags:/)
 })
 
 test('every download dev-test-build.yml links is uploaded under that name', () => {
+  const platforms = [...devTestBuild.matchAll(/^ {10}- platform: (\S+)$/gm)].map((match) => match[1])
   const uploaded = ['dev-test-build.yml', 'rust-windows.yml', 'rust-macos.yml']
     .flatMap((name) => [...workflow(name).matchAll(/^ {10}name: (\S.*)$/gm)].map((match) => match[1]))
+    .flatMap((name) => (name.includes('${{ matrix.platform }}') ? platforms.map((platform) => name.replace('${{ matrix.platform }}', platform)) : [name]))
     .flatMap((name) => (name.includes('${{ matrix.arch }}') ? ['arm64', 'x64'].map((arch) => name.replace('${{ matrix.arch }}', arch)) : [name]))
   const linked = [...devTestBuild.matchAll(/^ {12}link (\S+) '/gm)].map((match) => match[1])
-  assert.equal(linked.length, 4)
+  assert.equal(linked.length, 6)
   for (const name of linked) assert.ok(uploaded.includes(name), `${name} is uploaded by no job`)
 })
