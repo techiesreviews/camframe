@@ -81,7 +81,7 @@ Native Apple Silicon and Intel builds are produced by the GitHub Actions desktop
 
 ## Try the newest test build
 
-Every change merged into `dev` makes unsigned test downloads for Windows and macOS. Open [the test builds page](https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev), click the top run, and pick a download from its list. You need to be signed in to GitHub, and GitHub keeps the files for 90 days. For normal use, take the [latest release](https://github.com/techiesreviews/camframe/releases/latest).
+Every change merged into `dev` makes unsigned test downloads for Windows and macOS. Open [the test builds page](https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev), click the newest finished run, and pick a download from its list (a run takes about 15 minutes; one with a red cross still lists the builds that worked). You need to be signed in to GitHub, and GitHub keeps the files for 90 days. For normal use, take the [latest release](https://github.com/techiesreviews/camframe/releases/latest).
 
 ## Performance and download size
 
