@@ -29,6 +29,8 @@ Keep `package-lock.json` checked in and use `npm ci` locally and in CI. Dependen
 
 2026-12-01 maintenance update (Orbit TOOLS-511, security): the transitive cross-spawn under Electron Builder goes from 7.0.6 to 7.1.2 in the lockfile (critical advisory GHSA-ghv9-86vm-4v8m), with `npm update cross-spawn --package-lock-only`. The direct pins are unchanged. After it `npm audit` reports no critical or high advisory; the same 6 moderate `minimatch` findings remain.
 
+2026-12-19 maintenance update (Orbit TOOLS-112, security): an `overrides` entry in `package.json` sets the transitive tar to 8.1.8. Every tar 7 release has high advisories, and Electron Builder 26.18.1 still asks for `^7.5.7`. Electron Builder 27, still an alpha, asks for tar `^8.0.2`. Remove the override when CamFrame moves to Electron Builder 27. tar only unpacks build tools and is not in the packaged app. semver goes to 7.8.6 in the lockfile. The direct pins are unchanged. After it `npm audit` reports no critical or high advisory and 12 moderate ones, all under Electron Builder.
+
 ## Consequences
 
 - A clean install and release CI resolve the same direct tool versions, including the Electron integration driver.
