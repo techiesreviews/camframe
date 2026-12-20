@@ -59,8 +59,9 @@ async function captureBaseline() {
       await page.waitForFunction(() => document.querySelector('#camera').readyState >= 2)
       await page.locator('#camera-surface').hover({ force: true })
       if (tab) {
-        await page.locator('#controls-button').click({ force: true })
-        await page.locator(`[data-settings-tab="${tab}"]`).click()
+        const tabButton = page.locator(`[data-settings-tab="${tab}"]`)
+        await openSettings(page, tabButton)
+        await tabButton.click()
       }
       if (name === 'fullscreen') {
         await page.locator('#fullscreen-button').click({ force: true })
@@ -88,4 +89,20 @@ async function captureBaseline() {
   assert.equal(manifest.length, native ? scenarios.length : 0)
   await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2))
   console.log(`RESULT: ok parity ${scenarios.length} Electron 0.9.0 captures${native ? ' and native side-by-side comparisons' : ''} ${out}`)
+}
+
+// A slow runner can lose the first click while the Overlay is still settling, so click again,
+// but only while Inline settings are still closed.
+async function openSettings(page, tabButton) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await page.locator('#camera-surface').hover({ force: true })
+    await page.locator('#controls-button').click({ force: true })
+    const opened = await tabButton.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, error => {
+      if (error.name !== 'TimeoutError') throw error
+      return false
+    })
+    if (opened) return
+    console.log(`parity: Inline settings still closed after click ${attempt}`)
+  }
+  throw new Error('Inline settings did not open after 5 clicks')
 }
