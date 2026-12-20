@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -124,7 +124,7 @@ test('the command passes a good build, fails a wrong one and asks for a processo
   const root = await build(t)
   cpSync(join(import.meta.dirname, '../scripts'), join(root, 'scripts'), { recursive: true })
   symlinkSync(join(import.meta.dirname, '../node_modules'), join(root, 'node_modules'), 'junction')
-  const env = { ...process.env, GITHUB_STEP_SUMMARY: '' }
+  const env = { ...process.env, GITHUB_STEP_SUMMARY: join(root, 'summary.md') }
   const run = (...args) => spawnSync(process.execPath, [join(root, 'scripts/package-check.mjs'), ...args], { encoding: 'utf8', env })
   const good = run('x64')
   assert.equal(good.status, 0, good.stderr)
@@ -132,6 +132,9 @@ test('the command passes a good build, fails a wrong one and asks for a processo
   const wrong = run('arm64')
   assert.equal(wrong.status, 1, wrong.stderr)
   assert.match(wrong.stdout, /- the program is built for x64, not arm64/)
+  const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8')
+  assert.match(summary, /holds exactly the source/)
+  assert.match(summary, /does not match the source/)
   assert.equal(run().status, 2)
 })
 
@@ -139,4 +142,10 @@ test('a file that is no complete Windows or Mac program has an unknown processor
   for (const bytes of [Buffer.alloc(0), Buffer.from('#!/bin/sh\n'), Buffer.from('MZ'), windowsProgram('x64').subarray(0, 0x82), macProgram('x64').subarray(0, 6)]) {
     assert.equal(executableArch(bytes), 'unknown')
   }
+})
+
+test('a full-length file without the Windows program signature has an unknown processor', () => {
+  const bytes = windowsProgram('x64')
+  bytes.write('XX', 0x80, 'latin1')
+  assert.equal(executableArch(bytes), 'unknown')
 })
