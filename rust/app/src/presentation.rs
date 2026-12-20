@@ -170,13 +170,13 @@ impl BubbleOverlay {
         self.presentation.change_mode(fullscreen, cx.reduce_motion(), Instant::now());
         // The hover toolbar can disappear after activation. Keep Escape routed to the root.
         self.focus.focus(window, cx);
-        self.announcer.say(if fullscreen { "Full screen on" } else { "Full screen off" });
         if fullscreen {
             window.activate_window();
         }
         self.presentation.chrome_at = self.now_ms();
         self.presentation.chrome_shown = true;
         self.set_overlay_visible(true, window, cx);
+        self.announcer.say(if fullscreen { "Full screen on" } else { "Full screen off" });
         self.move_to(target, window, cx);
         self.sync_capture_view(window, cx);
     }

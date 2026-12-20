@@ -33,7 +33,7 @@ use crate::tray::{Tray, TrayCommand};
 #[path = "guide.rs"]
 mod guide;
 #[path = "keyboard_control.rs"]
-mod keyboard_control;
+pub(crate) mod keyboard_control;
 #[path = "presentation.rs"]
 mod presentation;
 #[path = "prompter_control.rs"]
@@ -771,6 +771,7 @@ impl BubbleOverlay {
             base = geometry::on_screen_base(base, &areas, primary, self.settings.prompter_margin);
         }
         if leaving_full {
+            self.announcer.say("Full screen off");
             self.move_to(base, window, cx);
         } else {
             platform::set_bounds(window, self.with_guide_bounds(base), cx);
@@ -799,6 +800,10 @@ impl BubbleOverlay {
         }
         platform::set_visible(window, visible);
         self.settings.overlay_visible = visible;
+        // A hidden window has no live region, so hiding cannot be said.
+        if visible {
+            self.announcer.say("Camera shown");
+        }
         if let Some(tray) = &self.tray {
             tray.set_camera_shown(visible);
         }
@@ -1304,7 +1309,8 @@ impl BubbleOverlay {
             .border_1()
             .border_color(if selected { rgb(0xeeeeef).into() } else { transparent_black() })
             .aria_toggled(if selected { accesskit::Toggled::True } else { accesskit::Toggled::False })
-            .focus(|style| style.border_color(rgb(0xffffff)))
+            // A selected button has a white border, so focus has its own colour and width.
+            .focus(|style| style.border_2().border_color(rgb(keyboard_control::FOCUS_COLOR)))
             .w(px(width))
             .min_w_0()
             .flex_shrink_0()

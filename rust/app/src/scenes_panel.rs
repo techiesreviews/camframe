@@ -342,7 +342,7 @@ impl BubbleOverlay {
             .p(px(0.0))
             .justify_center()
             .bg(transparent_black())
-            .focus(|s| s.opacity(1.0).border_color(rgb(0xfb923c)))
+            .focus(|s| s.opacity(1.0).border_color(rgb(keyboard_control::FOCUS_COLOR)))
             .child(svg().path(icon).size(px(14.0)).text_color(rgb(0xa1a1aa)))
     }
     pub(super) fn render_scenes(&self, window: &Window, available: f32, cx: &mut Context<Self>) -> gpui::Div {
@@ -510,7 +510,7 @@ impl BubbleOverlay {
                 } else {
                     transparent_black()
                 })
-                .focus(|s| s.border_color(rgb(0xfb923c)))
+                .focus(|s| s.border_color(rgb(keyboard_control::FOCUS_COLOR)))
                 .hover(|s| s.bg(rgb(0x1c1c1f)))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -629,7 +629,6 @@ impl BubbleOverlay {
                             .right(px(7.0))
                             .bg(rgb(0x0c0c0d))
                             .opacity(if focused { 1.0 } else { 0.0 })
-                            .focus(|s| s.opacity(1.0))
                             .group_hover("scene", |s| s.opacity(1.0)),
                         );
                 } else {
@@ -692,7 +691,6 @@ impl BubbleOverlay {
                                 .gap(px(1.0))
                                 .bg(rgb(0x1c1c1f))
                                 .opacity(if focused { 1.0 } else { 0.0 })
-                                .focus(|s| s.opacity(1.0))
                                 .group_hover("scene", |s| s.opacity(1.0))
                                 .child(self.scene_icon(
                                     format!("rename-{}", scene.id),

@@ -171,7 +171,7 @@ impl BubbleOverlay {
             .text_color(rgb(TEXT))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(0x27272a)))
-            .focus(|s| s.border_color(rgb(0xfb923c)))
+            .focus(|s| s.border_color(rgb(keyboard_control::FOCUS_COLOR)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.run_control(&control, window, cx);

@@ -5,17 +5,20 @@ use gpui::{KeyDownEvent, StyleRefinement, Styled, canvas};
 
 use super::*;
 
+/// The colour that marks the control with focus.
+pub(crate) const FOCUS_COLOR: u32 = 0xfb923c;
+
 /// A ring for controls that have no border to colour.
 pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
-    let mut ring = gpui::BoxShadow::new(px(0.0), px(0.0), rgb(0xfb923c).into());
+    let mut ring = gpui::BoxShadow::new(px(0.0), px(0.0), rgb(FOCUS_COLOR).into());
     ring.spread_radius = px(2.0);
     style.shadow(vec![ring])
 }
 
 impl BubbleOverlay {
     /// The focus handle of the control with this id, a stop on the Tab walk. GPUI reads that from
-    /// the handle: `.tab_index` does nothing on an element that tracks its own. It outlives the control, so focus can return
-    /// to a button that was hidden in between.
+    /// the handle: `.tab_index` does nothing on an element that tracks its own. It outlives the
+    /// control, so focus can return to a button that was hidden in between.
     pub(super) fn focus_for(&self, id: &str, cx: &App) -> FocusHandle {
         self.focus_handles.borrow_mut().entry(id.to_owned()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
     }
@@ -204,6 +207,12 @@ impl BubbleOverlay {
         changed |= self.announcer.watch("prompter", &self.link_message);
         changed |= self.announcer.watch("scene", &self.scene_status);
         changed |= self.announcer.watch("color", color);
+        // The live region holds one message. A notice during the guide would replace the tip before
+        // it is read, so the two go together.
+        if changed && let Some(step) = self.guide_step {
+            let notice = self.announcer.text().trim_end_matches('.').to_owned();
+            self.announcer.say(format!("{notice}. {}", guide::tip_message(step)));
+        }
         changed |= self.announcer.tick(now as f64);
         if changed {
             cx.notify();
@@ -262,7 +271,7 @@ mod tests {
 
     use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
-    use super::super::{BubbleOverlay, LaunchConfig, SettingsTab};
+    use super::super::{BubbleOverlay, CameraStatus, LaunchConfig, SettingsTab, guide};
     use super::scroll_shift;
     use crate::prefs::Prefs;
 
@@ -397,5 +406,120 @@ mod tests {
         assert!(view.read_with(cx, |this, _| this.settings_tab.is_none() && this.presentation.fullscreen));
         cx.simulate_keystrokes("escape");
         assert!(!view.read_with(cx, |this, _| this.presentation.fullscreen));
+    }
+
+    /// What the live region holds once a held key is released.
+    fn said(view: &Entity<BubbleOverlay>, cx: &mut VisualTestContext) -> String {
+        view.update(cx, |this, _| {
+            this.announcer.tick(f64::MAX);
+            this.announcer.text().to_owned()
+        })
+    }
+
+    #[gpui::test]
+    fn a_camera_notice_keeps_the_guide_tip(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("notice", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.show_guide(window, cx);
+            this.status = CameraStatus::Live;
+            this.announce_changes(0, cx);
+        });
+        assert_eq!(said(&view, cx), "Camera on. Camera. Tip 1 of 4.");
+        view.update_in(cx, |this, _, cx| {
+            this.back_guide(cx);
+            this.status = CameraStatus::Unavailable("No camera found.".to_owned());
+            this.announce_changes(0, cx);
+        });
+        assert_eq!(said(&view, cx), "No camera found. Camera. Tip 1 of 4.");
+        view.update_in(cx, |this, window, cx| {
+            this.advance_guide(window, cx);
+            this.announce_changes(0, cx);
+        });
+        assert_eq!(said(&view, cx), guide::tip_message(1), "an old notice is not repeated");
+        press("escape", cx);
+        assert!(view.read_with(cx, |this, _| this.guide_step.is_none()));
+    }
+
+    #[gpui::test]
+    fn changes_made_elsewhere_are_said(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("elsewhere", cx);
+        view.update_in(cx, |this, window, cx| this.set_fullscreen(true, window, cx));
+        assert_eq!(said(&view, cx), "Full screen on");
+        view.update_in(cx, |this, window, cx| {
+            this.set_overlay_visible(false, window, cx);
+            this.set_overlay_visible(true, window, cx);
+        });
+        assert_eq!(said(&view, cx), "Camera shown");
+        view.update_in(cx, |this, window, cx| {
+            this.run_link_command("cue", &serde_json::json!({"size":200,"position":"top-left"}), window, cx);
+        });
+        assert!(said(&view, cx).starts_with("Full screen off. Size 200. Position "), "{}", said(&view, cx));
+
+        view.update_in(cx, |this, window, cx| {
+            this.set_fullscreen(true, window, cx);
+            this.set_shape(this.settings.shape, window, cx);
+        });
+        assert_eq!(said(&view, cx), "Full screen off");
+        view.update_in(cx, |this, window, cx| {
+            this.scene_save_open = true;
+            this.save_scene_name("Desk", window, cx);
+            this.set_fullscreen(true, window, cx);
+            let saved = this.settings.presets.len() - 1;
+            this.apply_scene_at(saved, window, cx);
+        });
+        assert_eq!(said(&view, cx), "Desk");
+
+        // Turning the link on would open its real port.
+        view.update(cx, |this, cx| {
+            this.settings.prompter_link = true;
+            this.toggle_link(cx);
+        });
+        assert_eq!(said(&view, cx), "Prompter link off");
+    }
+
+    #[gpui::test]
+    fn a_held_key_is_said_once_after_it_settles(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("held", cx);
+        let before = view.read_with(cx, |this, _| (this.announcer.text().to_owned(), this.size()));
+        cx.simulate_keystrokes("+ + +");
+        assert_eq!(view.read_with(cx, |this, _| this.announcer.text().to_owned()), before.0);
+        assert_eq!(said(&view, cx), format!("Size {}", before.1 + 30));
+        cx.simulate_keystrokes("shift-left");
+        assert!(said(&view, cx).starts_with("Position "));
+    }
+
+    #[gpui::test]
+    fn escape_closes_one_layer_at_a_time(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("layers", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.toggle_settings(window, cx);
+            this.open_select = Some("quality");
+            this.scene_rename = Some("scene".to_owned());
+            this.scene_save_open = true;
+        });
+        let open = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| {
+                (
+                    this.scene_save_open,
+                    this.scene_rename.is_some(),
+                    this.open_select.is_some(),
+                    this.settings_tab.is_some(),
+                )
+            })
+        };
+        let mut left = Vec::new();
+        for _ in 0..4 {
+            view.update_in(cx, |this, window, cx| this.close_innermost(window, cx));
+            left.push(open(cx));
+        }
+        assert_eq!(
+            left,
+            [
+                (false, true, true, true),
+                (false, false, true, true),
+                (false, false, false, true),
+                (false, false, false, false)
+            ]
+        );
     }
 }
