@@ -92,7 +92,7 @@ async function captureBaseline() {
 }
 
 // A slow runner can lose the first click while the Overlay is still settling, so click again,
-// but only while Inline settings are still closed.
+// but only after 3 seconds without the settings tab.
 async function openSettings(page, tabButton) {
   for (let attempt = 1; attempt <= 5; attempt++) {
     await page.locator('#camera-surface').hover({ force: true })
