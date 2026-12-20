@@ -11,7 +11,7 @@
 
 | Command | Result | Counts/duration | Evidence/notes |
 | --- | --- | --- | --- |
-| `npm test` | Pass | 532 passed, 0 failed | Includes the retry script, the settings click and the download list, each with stand-ins |
+| `npm test` | Pass | 538 passed, 0 failed | Includes both retry scripts, the two button clicks and the download list, each with stand-ins |
 | `git diff --check` | Pass | | |
 | Test build workflow | Pass | 20 minutes | [Run 50567432303](https://github.com/techiesreviews/camframe/actions/runs/50567432303), started by this pull request |
 
@@ -33,6 +33,9 @@ None.
 - The late Full screen toolbar (KG-21) appeared once in run 50567432303,
   [job 156031380715](https://github.com/techiesreviews/camframe/actions/runs/50567432303/job/156031380715).
   `verify-macos-retry.sh` put a warning on the run, tried again, and the second try passed. The cause is still unknown.
-- The first click on the settings button was lost on a slow Windows runner in an earlier run.
-  `open-settings.mjs` now clicks again, only while the settings are hidden.
+- A click was lost on a slow Windows runner twice: on the settings button in an earlier run, and on the
+  full screen button in [run 50572823548](https://github.com/techiesreviews/camframe/actions/runs/50572823548).
+  `overlay-clicks.mjs` now clicks again, only while the result is not there yet.
+- The same run failed on macOS arm64 with `hdiutil: create failed - Resource busy`. `make-dmg.sh` now
+  tries that one failure again, at most three times, with a warning on the run.
 - An Intel Mac build without a cache ran into the old 30 minute limit. The limit is now 60 minutes.

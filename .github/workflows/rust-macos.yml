@@ -174,8 +174,7 @@ jobs:
           mkdir -p dist/dmg
           cp -R "$app" dist/dmg/
           ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname "CamFrame Rust beta" -srcfolder dist/dmg -ov -format UDZO "dist/CamFrame-Rust-0.1.1-macOS-${{ matrix.arch }}-beta.dmg"
-          hdiutil verify "dist/CamFrame-Rust-0.1.1-macOS-${{ matrix.arch }}-beta.dmg"
+          bash rust/scripts/make-dmg.sh "CamFrame Rust beta" dist/dmg "dist/CamFrame-Rust-0.1.1-macOS-${{ matrix.arch }}-beta.dmg"
           rm -rf dist/dmg
           rm -rf "$app"
           ls -l dist

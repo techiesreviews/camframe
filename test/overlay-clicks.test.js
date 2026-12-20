@@ -1,27 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openSettings } from '../rust/scripts/open-settings.mjs'
+import { openFullscreen, openSettings } from '../rust/scripts/overlay-clicks.mjs'
 
-// A stand-in page: `lost` clicks do nothing, and the tab shows `slow` waits after the panel opens.
+// A stand-in page: the first `lost` clicks do nothing, and the open panel answers only after `slow` waits.
 function overlay({ lost = 0, slow = 0 }) {
   const state = { clicks: 0, open: false }
+  const waitFor = async () => {
+    if (state.open && slow-- <= 0) return
+    throw Object.assign(new Error('late'), { name: 'TimeoutError' })
+  }
   const page = {
-    locator: (selector) => ({
+    locator: () => ({
       hover: async () => {},
-      isVisible: async () => selector === '#inline-settings' && state.open,
+      isVisible: async () => state.open,
+      waitFor,
       click: async () => {
         state.clicks++
         if (state.clicks > lost) state.open = !state.open
       }
     })
   }
-  const tab = {
-    waitFor: async () => {
-      if (state.open && slow-- <= 0) return
-      throw Object.assign(new Error('late'), { name: 'TimeoutError' })
-    }
-  }
-  return { state, page, tab }
+  return { state, page, tab: { waitFor } }
 }
 
 test('a lost click on the settings button is sent again', async () => {
@@ -40,4 +39,13 @@ test('settings that never open stop after five clicks', async () => {
   const { state, page, tab } = overlay({ lost: 9 })
   await assert.rejects(openSettings(page, tab), /did not open after 5 tries/)
   assert.equal(state.clicks, 5)
+})
+
+test('a lost click on the full screen button is sent again, a slow one is not', async () => {
+  const lost = overlay({ lost: 1 })
+  await openFullscreen(lost.page)
+  assert.deepEqual(lost.state, { clicks: 2, open: true })
+  const slow = overlay({ slow: 2 })
+  await openFullscreen(slow.page)
+  assert.deepEqual(slow.state, { clicks: 1, open: true })
 })

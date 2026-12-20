@@ -29,8 +29,8 @@ manual run or a pull request's artifacts to get a download of what was on `dev`.
 - A build of the Intel Mac app without a cache takes about 31 minutes, so `rust-macos.yml` may now run
   for 60 minutes. Release builds use the same limit.
 - The Mac and Windows checks now also run on every merge, so they wait longer for a slow runner:
-  `capture-parity.mjs` clicks the settings button again, and `verify-macos.swift` waits for the
-  pointer to arrive. `verify-macos-retry.sh` repeats the Mac check for one known failure (KG-21).
+  `capture-parity.mjs` clicks the settings and full screen buttons again, and `verify-macos.swift` waits
+  for the pointer to arrive. `make-dmg.sh` tries a busy disk image again. `verify-macos-retry.sh` repeats the Mac check for one known failure (KG-21).
 - A complete run, from the pull request: [50567432303](https://github.com/techiesreviews/camframe/actions/runs/50567432303),
   2026-12-20, 20 minutes, all six downloads linked. Its Mac check saw the late toolbar once and passed
   on the second try. See the [verification run](../verification/runs/2026-12-20-tools-142-dev-test-build.md).
