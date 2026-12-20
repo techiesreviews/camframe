@@ -9,6 +9,8 @@
 
 ## Automated checks
 
+The two test commands ran on 57ad116, the last commit of the pull request, which landed on `dev` as af9f366.
+
 | Command | Result | Counts/duration | Evidence/notes |
 | --- | --- | --- | --- |
 | `npm test` | Pass | 550 tests, 548 passed, 2 skipped | Ubuntu |
