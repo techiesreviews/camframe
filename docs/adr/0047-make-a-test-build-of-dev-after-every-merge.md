@@ -33,5 +33,5 @@ manual run or a pull request's artifacts to get a download of what was on `dev`.
   pointer to arrive. `verify-macos-retry.sh` repeats the Mac check for one known failure (KG-21).
 - A complete run, from the pull request: [50567432303](https://github.com/techiesreviews/camframe/actions/runs/50567432303),
   2026-12-20, 20 minutes, all six downloads linked. Its Mac check saw the late toolbar once and passed
-  on the second try.
+  on the second try. See the [verification run](../verification/runs/2026-12-20-tools-142-dev-test-build.md).
 - A test build proves the app can be packaged. It does not replace the release checks.

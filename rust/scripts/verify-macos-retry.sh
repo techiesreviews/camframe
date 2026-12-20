@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the Mac desktop check and tries again, at most three times in all, when the only thing it
 # found is the late Full screen toolbar (docs/known-gaps.md, KG-21). Every late try leaves a warning
-# on the workflow run and keeps its pictures in <out>/late-toolbar-<try>. Any other failure, or a
-# toolbar that is late in all three tries, fails at once.
+# on the workflow run. The last try's pictures are in <out>, those of earlier late tries in
+# <out>/late-toolbar-<try>. Any other failure fails at once, and so does a third late toolbar.
 # Usage: verify-macos-retry.sh <verify-macos program> <app program> <out folder>
 set -uo pipefail
 
