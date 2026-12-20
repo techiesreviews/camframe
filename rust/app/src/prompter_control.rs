@@ -28,6 +28,13 @@ impl BubbleOverlay {
                 Err(message) => self.link_message = message,
             }
         }
+        self.announcer.say(if !self.link_message.is_empty() {
+            self.link_message.as_str()
+        } else if self.settings.prompter_link {
+            "Prompter link on"
+        } else {
+            "Prompter link off"
+        });
         self.save_now();
         cx.notify();
     }
@@ -158,7 +165,9 @@ impl BubbleOverlay {
         };
         self.finish_guide(window, cx);
         let current = self.compact_reference(window);
-        let keep = bare && plan.size == self.size() && plan.position == current.origin();
+        let moved = plan.size != self.size() || plan.position != current.origin();
+        let keep = bare && !moved;
+        let left_full_screen = self.presentation.fullscreen;
         self.presentation.change_mode(false, cx.reduce_motion(), Instant::now());
         self.presentation.compact = None;
         self.settings.size = plan.size;
@@ -168,6 +177,10 @@ impl BubbleOverlay {
             self.scene_edits.clear_change();
         }
         self.set_overlay_visible(true, window, cx);
+        if left_full_screen || moved {
+            let place = format!("Size {}. Position {}, {}", plan.size, plan.position.x, plan.position.y);
+            self.announcer.say(if left_full_screen { format!("Full screen off. {place}") } else { place });
+        }
         let bounds = geometry::window_size(self.settings.shape, self.size()).at(plan.position);
         self.move_to(bounds, window, cx);
         self.sync_capture_view(window, cx);

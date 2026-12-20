@@ -81,15 +81,22 @@ toolbar is hidden, and Enter or Space presses the focused one.
 | Settings | Arrows, Home, End | Change the focused slider |
 | Scenes | Arrows, Enter or Space | Pick a Scene and apply it |
 | Scenes | Alt+arrows, F2, Delete, Ctrl/Cmd+Z | Reorder, rename, delete, and undo the delete |
+| Settings lists | Enter or Space, arrows, Enter | Open the list, choose, and pick the option |
+| Settings switches | Space or Enter | Turn the option on or off |
+| Guide | Tab, Enter | Walk through Back, Next and Skip, and press one. Escape ends the guide |
 | Anywhere | Escape | Close the innermost open layer. Full screen closes last |
 | Any app | Ctrl/Cmd+Shift with C, H, F, P or 1 to 6 | Controls, show or hide, Full screen, next Scene, a Scene by number |
 
 Full screen has no move or resize keys. Opening settings with the keyboard puts focus on the Camera
 tab, and closing them puts it back on the control that opened them.
 
+The guide opens by itself on the first start, with focus on Next. Later it opens from "Help &
+onboarding" in the tray menu. It has no shortcut of its own.
+
 Screen readers hear one short message for a new position, size, zoom or framing, for Full screen on
-and off, and for camera, Prompter and Scene changes. While a key is held down, only the last value
-is read.
+and off, for showing the camera again, and for camera, Prompter and Scene changes. While a key is
+held down, only the last value is read. Hiding the camera is not announced, because the message
+lives in the window that disappears (ADR 0049).
 
 CI produces a Windows per-user NSIS installer and a single-file Portable executable, and Mac DMG
 and ZIP downloads for both ARM and Intel, with a separate identity from 0.9.0. Installation and

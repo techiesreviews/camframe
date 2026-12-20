@@ -293,7 +293,7 @@ impl Render for TextField {
             .flex()
             .items_center()
             .overflow_hidden()
-            .focus(|s| s.border_color(rgb(0xffffff)))
+            .focus(|s| s.border_color(rgb(crate::overlay::keyboard_control::FOCUS_COLOR)))
             .cursor_text()
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key))
