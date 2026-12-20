@@ -34,7 +34,7 @@ Not run. Nobody installed these downloads on a real computer.
 
 ## Regressions and surprises
 
-In the same workflow run the Rust app's desktop check failed once on macOS arm64: "Full screen reuses a scaled Compact scene instead of repainting the toolbar and camera". This change touches no Rust code, and the same Rust code passed in run 50553557598. The job was started again.
+In the same workflow run (50553927477) the Rust app's desktop check failed twice on macOS arm64, with two different messages: first the Full screen toolbar check, then the Escape check in its third round. This change touches no Rust code, and the same Rust code passed in run 50553557598. The check looked too early on a slow machine. PR #90 makes it wait for the window to settle.
 
 ## Release decision
 
