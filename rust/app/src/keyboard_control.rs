@@ -13,10 +13,11 @@ pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
 }
 
 impl BubbleOverlay {
-    /// The focus handle of the control with this id. It outlives the control, so focus can return
+    /// The focus handle of the control with this id, a stop on the Tab walk. GPUI reads that from
+    /// the handle: `.tab_index` does nothing on an element that tracks its own. It outlives the control, so focus can return
     /// to a button that was hidden in between.
     pub(super) fn focus_for(&self, id: &str, cx: &App) -> FocusHandle {
-        self.focus_handles.borrow_mut().entry(id.to_owned()).or_insert_with(|| cx.focus_handle()).clone()
+        self.focus_handles.borrow_mut().entry(id.to_owned()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
     }
 
     /// Whether the keyboard is on a control of the toolbar or a panel. The toolbar then stays
@@ -257,7 +258,13 @@ fn scroll_shift(control: (f32, f32), view: (f32, f32)) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
+    use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
+
+    use super::super::{BubbleOverlay, LaunchConfig, SettingsTab};
     use super::scroll_shift;
+    use crate::prefs::Prefs;
 
     #[test]
     fn a_focused_control_moves_just_inside_the_panel() {
@@ -266,5 +273,129 @@ mod tests {
         assert_eq!(scroll_shift((90.0, 120.0), view), 22.0);
         assert_eq!(scroll_shift((390.0, 420.0), view), -32.0);
         assert_eq!(scroll_shift((300.0, 900.0), view), -188.0);
+    }
+
+    /// The real Overlay in a test window, with the test picture and the guide closed.
+    fn overlay<'a>(name: &str, cx: &'a mut TestAppContext) -> (Entity<BubbleOverlay>, &'a mut VisualTestContext) {
+        let dir = std::env::temp_dir().join(format!("camframe-keys-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let config = LaunchConfig {
+                demo_pattern: true,
+                position: None,
+                metrics_file: None,
+                launch_instant: Instant::now(),
+                settings_dir: Some(dir.clone()),
+                settings_panel: None,
+            };
+            let (prefs, settings) = Prefs::open(config.settings_dir.clone());
+            BubbleOverlay::new(config, prefs, settings, window, cx)
+        });
+        view.update_in(cx, |this, window, cx| {
+            window.activate_window();
+            if this.guide_step.is_some() {
+                this.finish_guide(window, cx);
+            }
+        });
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    /// The name of the control that has focus; empty when the Overlay itself has it.
+    fn focused(view: &Entity<BubbleOverlay>, cx: &mut VisualTestContext) -> String {
+        view.update_in(cx, |this, window, cx| {
+            let focused = window.focused(cx);
+            let handles = this.focus_handles.borrow();
+            handles.iter().find(|(_, handle)| Some(*handle) == focused.as_ref()).map(|(id, _)| id.clone())
+        })
+        .unwrap_or_default()
+    }
+
+    /// Presses and releases one key. A button acts on the release.
+    fn press(key: &'static str, cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse(key).unwrap() });
+    }
+
+    /// The controls Tab reaches, in order, until it is back at the first.
+    fn walk(key: &'static str, view: &Entity<BubbleOverlay>, cx: &mut VisualTestContext) -> Vec<String> {
+        let mut order: Vec<String> = Vec::new();
+        loop {
+            press(key, cx);
+            let id = focused(view, cx);
+            if order.first() == Some(&id) {
+                return order;
+            }
+            assert!(order.len() < 60, "Tab never came back: {order:?}");
+            order.push(id);
+        }
+    }
+
+    #[gpui::test]
+    fn tab_walks_the_whole_toolbar_both_ways(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("toolbar", cx);
+        let mut order = walk("tab", &view, cx);
+        assert_eq!(
+            order,
+            [
+                "close-button",
+                "fullscreen-button",
+                "shape-button",
+                "position-button",
+                "prompter-button",
+                "controls-button"
+            ]
+        );
+        order.reverse();
+        assert_eq!(walk("shift-tab", &view, cx), order);
+    }
+
+    #[gpui::test]
+    fn settings_take_focus_and_give_it_back(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("settings", cx);
+        press("shift-tab", cx);
+        press("enter", cx);
+        assert!(view.read_with(cx, |this, _| this.settings_tab == Some(SettingsTab::Camera)));
+        assert_eq!(focused(&view, cx), "camera-tab");
+        assert_eq!(walk("tab", &view, cx)[..5], ["style-tab", "scenes-tab", "quality-select", "mirror", "alwaysOnTop"]);
+        press("escape", cx);
+        assert!(view.read_with(cx, |this, _| this.settings_tab.is_none()));
+        assert_eq!(focused(&view, cx), "controls-button");
+    }
+
+    #[gpui::test]
+    fn framing_keys_pan_zoom_and_reset(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("framing", cx);
+        cx.simulate_keystrokes("+");
+        let size = view.read_with(cx, |this, _| this.size());
+        cx.simulate_keystrokes("-");
+        assert_eq!(view.read_with(cx, |this, _| this.size()), size - 10);
+
+        view.update_in(cx, |this, window, cx| this.toggle_framing(window, cx));
+        let start = view.read_with(cx, |this, _| this.settings.clone());
+        cx.simulate_keystrokes("+ + right up");
+        let moved = view.read_with(cx, |this, _| this.settings.clone());
+        assert!(moved.camera_zoom > start.camera_zoom);
+        assert_ne!(moved.camera_position.x, start.camera_position.x);
+        assert_ne!(moved.camera_position.y, start.camera_position.y);
+        assert_eq!(moved.size, size - 10, "framing keys leave the Overlay size alone");
+        cx.simulate_keystrokes("0");
+        let reset = view.read_with(cx, |this, _| this.settings.clone());
+        assert_eq!((reset.camera_position.x, reset.camera_position.y, reset.camera_zoom), (50.0, 50.0, 100));
+        cx.simulate_keystrokes("escape");
+        assert!(!view.read_with(cx, |this, _| this.framing));
+    }
+
+    #[gpui::test]
+    fn escape_closes_settings_before_full_screen(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("escape", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.set_fullscreen(true, window, cx);
+            this.toggle_settings(window, cx);
+        });
+        cx.simulate_keystrokes("escape");
+        assert!(view.read_with(cx, |this, _| this.settings_tab.is_none() && this.presentation.fullscreen));
+        cx.simulate_keystrokes("escape");
+        assert!(!view.read_with(cx, |this, _| this.presentation.fullscreen));
     }
 }

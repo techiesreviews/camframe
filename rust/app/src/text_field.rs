@@ -118,7 +118,7 @@ impl TextField {
             high_contrast: false,
             label,
             kind,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             selection: 0..end,
             marked: None,
             line: None,
@@ -279,7 +279,6 @@ impl Render for TextField {
             .aria_label(self.label)
             .aria_value(self.text.clone())
             .track_focus(&self.focus)
-            .tab_index(0)
             .border_1()
             .border_color(rgb(if self.high_contrast { 0xffffff } else { 0x343438 }))
             .rounded(px(7.0))
