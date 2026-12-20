@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // The GitHub checks run the unit tests on every pull request and on pushes to dev, with no secrets and nothing published.
@@ -42,4 +44,20 @@ test('dev-test-build.yml builds the Electron app with the commands build-desktop
   const commands = (text) => [...text.matchAll(/^ +command: (.+)$/gm)].map((match) => match[1])
   assert.equal(commands(devTestBuild).length, 3)
   assert.deepEqual(commands(devTestBuild), commands(workflow('build-desktop.yml')))
+})
+
+test('the download list links the builds that worked and names the ones that did not', { skip: process.platform === 'win32' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'downloads-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'gh'), "#!/bin/sh\nprintf 'camframe-parity-windows\\t1\\ncamframe-windows-x64\\t42\\n'\n", { mode: 0o755 })
+  const script = devTestBuild.split('Write the download links on the run page')[1].split('run: |\n')[1].replace(/^ {10}/gm, '')
+  const result = spawnSync('bash', ['-e', '-c', script], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUN_PAGE: 'https://run', GITHUB_STEP_SUMMARY: join(dir, 'summary') }
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const summary = readFileSync(join(dir, 'summary'), 'utf8')
+  assert.match(summary, /^- \[CamFrame for Windows\]\(https:\/\/run\/artifacts\/42\)$/m)
+  assert.equal(summary.match(/not built, see the failed job/g).length, 5)
 })

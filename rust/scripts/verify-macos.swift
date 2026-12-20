@@ -162,7 +162,7 @@ func moveMouse(_ p: CGPoint, settleMs: Int = 400) {
     let display = CGDisplayBounds(CGMainDisplayID())
     let target = CGPoint(x: min(max(p.x, display.minX), display.maxX), y: min(max(p.y, display.minY), display.maxY))
     for attempt in 1...4 {
-        postMouse(.mouseMoved, p)
+        postMouse(.mouseMoved, target)
         sleepMs(settleMs)
         let place = pointerPlace()
         if abs(place.x - target.x) <= 2 && abs(place.y - target.y) <= 2 { return }

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { _electron as electron } from 'playwright-core'
 import electronExecutable from 'electron'
+import { openSettings } from './open-settings.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const out = resolve(process.argv[2] ?? '.scratch/parity')
@@ -89,20 +90,4 @@ async function captureBaseline() {
   assert.equal(manifest.length, native ? scenarios.length : 0)
   await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2))
   console.log(`RESULT: ok parity ${scenarios.length} Electron 0.9.0 captures${native ? ' and native side-by-side comparisons' : ''} ${out}`)
-}
-
-// A slow runner can lose the first click while the Overlay is still settling, so click again,
-// but only after 3 seconds without the settings tab.
-async function openSettings(page, tabButton) {
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    await page.locator('#camera-surface').hover({ force: true })
-    await page.locator('#controls-button').click({ force: true })
-    const opened = await tabButton.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, error => {
-      if (error.name !== 'TimeoutError') throw error
-      return false
-    })
-    if (opened) return
-    console.log(`parity: Inline settings still closed after click ${attempt}`)
-  }
-  throw new Error('Inline settings did not open after 5 clicks')
 }

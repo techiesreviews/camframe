@@ -59,7 +59,8 @@ test('any other failure fails at once, also next to a late toolbar', { skip }, (
 })
 
 test('the wording the retry looks for is the one the Mac check prints, and both checks use the retry', () => {
-  assert.ok(readFileSync(join(root, 'rust/scripts/verify-macos.swift'), 'utf8').includes(`"${late}"`))
+  const swift = readFileSync(join(root, 'rust/scripts/verify-macos.swift'), 'utf8')
+  for (const text of [`"${late}"`, 'verification FAILED:")', '"  - \\(', '"--- app output ---']) assert.ok(swift.includes(text), text)
   assert.ok(readFileSync(script, 'utf8').includes(`'  - ${late}'`))
   const workflow = readFileSync(join(root, '.github/workflows/rust-macos.yml'), 'utf8')
   assert.equal(workflow.match(/bash rust\/scripts\/verify-macos-retry\.sh \.\/verify-macos /g)?.length, 2)
