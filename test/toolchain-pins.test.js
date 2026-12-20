@@ -8,8 +8,8 @@ import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
 const read = (file) => readFileSync(join(root, file), 'utf8')
-const TOOLS = ['electron', 'electron-builder', 'playwright-core', 'vite']
-const LABELS = { electron: 'Electron', 'electron-builder': 'Electron Builder', 'playwright-core': 'Playwright Core', vite: 'Vite' }
+const TOOLS = ['@electron/asar', 'electron', 'electron-builder', 'playwright-core', 'vite']
+const LABELS = { '@electron/asar': 'Electron ASAR', electron: 'Electron', 'electron-builder': 'Electron Builder', 'playwright-core': 'Playwright Core', vite: 'Vite' }
 
 test('every release tool is pinned to one exact version in package.json, package-lock.json and the rebuild guide', () => {
   const { devDependencies } = JSON.parse(read('package.json'))

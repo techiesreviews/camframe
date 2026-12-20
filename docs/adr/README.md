@@ -48,6 +48,7 @@ ADRs explain what CamFrame has committed to. They are not experiment diaries. Pu
 - [`0045-retain-preferences-load-reasons.md`](0045-retain-preferences-load-reasons.md)
 - [`0046-release-the-rust-app-by-its-own-tag.md`](0046-release-the-rust-app-by-its-own-tag.md)
 - [`0047-make-a-test-build-of-dev-after-every-merge.md`](0047-make-a-test-build-of-dev-after-every-merge.md)
+- [`0048-fail-an-electron-build-that-does-not-match-its-source.md`](0048-fail-an-electron-build-that-does-not-match-its-source.md)
 - [`0013-establish-overlay-accessibility-contract.md`](0013-establish-overlay-accessibility-contract.md)
 - [`0014-add-scoped-custom-frame-effects.md`](0014-add-scoped-custom-frame-effects.md)
 - [`0015-sign-releases-before-enabling-updates.md`](0015-sign-releases-before-enabling-updates.md)

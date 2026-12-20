@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { createPackage } from '@electron/asar'
-import { checkBuild, executableArch, report } from '../scripts/package-check.mjs'
+import { checkBuild, executableArch, report } from '../scripts/package-check-lib.mjs'
 
 const PE = { x64: 0x8664, arm64: 0xaa64 }
 const MACH_O = { x64: 0x01000007, arm64: 0x0100000c }
@@ -13,6 +14,7 @@ function windowsProgram(arch) {
   const bytes = Buffer.alloc(0x100)
   bytes.write('MZ', 0, 'latin1')
   bytes.writeUInt32LE(0x80, 0x3c)
+  bytes.write('PE', 0x80, 'latin1')
   bytes.writeUInt16LE(PE[arch], 0x84)
   return bytes
 }
@@ -48,6 +50,7 @@ async function build(t, { platform = 'win', arch = 'x64', change = () => {}, aft
     mkdirSync(join(app, 'resources'))
     await createPackage(tree, join(app, 'resources/app.asar'))
     write(join(dist, `CamFrame-Setup-1.2.3-Windows-${arch}.exe`), 'setup')
+    write(join(dist, `CamFrame-Portable-1.2.3-Windows-${arch}.exe`), 'portable')
   } else {
     const contents = join(dist, 'mac', 'CamFrame.app', 'Contents')
     write(join(contents, 'MacOS/CamFrame'), macProgram(arch))
@@ -55,6 +58,7 @@ async function build(t, { platform = 'win', arch = 'x64', change = () => {}, aft
     mkdirSync(join(contents, 'Resources'))
     await createPackage(tree, join(contents, 'Resources/app.asar'))
     write(join(dist, `CamFrame-1.2.3-macOS-${arch}.dmg`), 'dmg')
+    write(join(dist, `CamFrame-1.2.3-macOS-${arch}.zip`), 'zip')
   }
   after(dist)
   return root
@@ -64,7 +68,7 @@ for (const platform of ['win', 'mac']) {
   test(`a ${platform} package of the current source passes and lists its downloads`, async (t) => {
     const result = await checkBuild({ root: await build(t, { platform }), arch: 'x64' })
     assert.deepEqual(result.problems, [])
-    assert.equal(result.downloads.length, 1)
+    assert.equal(result.downloads.length, 2)
     assert.match(report(result), /\| CamFrame-\S+-x64\.(exe|dmg) \| \d+ \| `[0-9a-f]{64}` \|/)
   })
 }
@@ -96,20 +100,43 @@ test('an old version, another processor and extra languages are named', async (t
     'package.json version is 1.2.2, the source says 1.2.3',
     'the program is built for arm64, not x64',
     'languages are en-US.pak, nl.pak, expected en-US.pak',
-    'CamFrame-Setup-1.2.3-Windows-arm64.exe does not say 1.2.3 and x64'
+    'the download CamFrame-Setup-1.2.3-Windows-x64.exe is missing',
+    'the download CamFrame-Portable-1.2.3-Windows-x64.exe is missing',
+    'CamFrame-Portable-1.2.3-Windows-arm64.exe is not a download of 1.2.3 for x64',
+    'CamFrame-Setup-1.2.3-Windows-arm64.exe is not a download of 1.2.3 for x64'
   ])
 })
 
-test('a build without downloads or without one unpacked app fails', async (t) => {
-  const root = await build(t, {
-    after: (dist) => {
-      rmSync(join(dist, 'win-unpacked'), { recursive: true })
-      rmSync(join(dist, 'CamFrame-Setup-1.2.3-Windows-x64.exe'))
-    }
-  })
-  assert.deepEqual((await checkBuild({ root, arch: 'x64' })).problems, ['dist has 0 unpacked apps, expected 1', 'dist has no downloads'])
+test('a Mac program for the other processor and a missing download are named', async (t) => {
+  const root = await build(t, { platform: 'mac', arch: 'arm64', after: (dist) => rmSync(join(dist, 'CamFrame-1.2.3-macOS-arm64.zip')) })
+  assert.deepEqual((await checkBuild({ root, arch: 'arm64' })).problems, ['the download CamFrame-1.2.3-macOS-arm64.zip is missing'])
+  assert.ok((await checkBuild({ root, arch: 'x64' })).problems.includes('the program is built for arm64, not x64'))
 })
 
-test('a file that is no Windows or Mac program has an unknown processor', () => {
-  assert.equal(executableArch(Buffer.from('#!/bin/sh\n')), 'unknown')
+test('a build without exactly one unpacked app fails', async (t) => {
+  const none = await build(t, { after: (dist) => rmSync(join(dist, 'win-unpacked'), { recursive: true }) })
+  assert.deepEqual((await checkBuild({ root: none, arch: 'x64' })).problems, ['dist has 0 unpacked apps, expected 1'])
+  const two = await build(t, { after: (dist) => cpSync(join(dist, 'win-unpacked'), join(dist, 'win-arm64-unpacked'), { recursive: true }) })
+  assert.deepEqual((await checkBuild({ root: two, arch: 'x64' })).problems, ['dist has 2 unpacked apps, expected 1'])
+})
+
+test('the command passes a good build, fails a wrong one and asks for a processor', async (t) => {
+  const root = await build(t)
+  cpSync(join(import.meta.dirname, '../scripts'), join(root, 'scripts'), { recursive: true })
+  symlinkSync(join(import.meta.dirname, '../node_modules'), join(root, 'node_modules'), 'junction')
+  const env = { ...process.env, GITHUB_STEP_SUMMARY: '' }
+  const run = (...args) => spawnSync(process.execPath, [join(root, 'scripts/package-check.mjs'), ...args], { encoding: 'utf8', env })
+  const good = run('x64')
+  assert.equal(good.status, 0, good.stderr)
+  assert.match(good.stdout, /holds exactly the source/)
+  const wrong = run('arm64')
+  assert.equal(wrong.status, 1, wrong.stderr)
+  assert.match(wrong.stdout, /- the program is built for x64, not arm64/)
+  assert.equal(run().status, 2)
+})
+
+test('a file that is no complete Windows or Mac program has an unknown processor', () => {
+  for (const bytes of [Buffer.alloc(0), Buffer.from('#!/bin/sh\n'), Buffer.from('MZ'), windowsProgram('x64').subarray(0, 0x82), macProgram('x64').subarray(0, 6)]) {
+    assert.equal(executableArch(bytes), 'unknown')
+  }
 })

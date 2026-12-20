@@ -14,7 +14,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/dev-test-build.yml'
-      - 'scripts/package-check.mjs'
+      - 'scripts/package-check*.mjs'
 
 permissions:
   contents: read
