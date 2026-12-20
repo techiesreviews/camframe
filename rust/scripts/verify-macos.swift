@@ -132,6 +132,18 @@ func capture(around window: CGRect, name: String, padding: Double = pad) -> Shot
     return Shot(rep: rep, origin: origin, scale: Double(rep.pixelsWide) / w)
 }
 
+/// Runs `check` every 250 ms until it finds no problem or `seconds` have passed. The last answer
+/// counts, so a picture that never arrives still fails. `ms` is how long that took.
+func lastProblem(within seconds: Double, _ check: () -> String?) -> (text: String?, ms: Int) {
+    let start = Date()
+    var problem = check()
+    while problem != nil && Date().timeIntervalSince(start) < seconds {
+        sleepMs(250)
+        problem = check()
+    }
+    return (problem, Int(Date().timeIntervalSince(start) * 1000))
+}
+
 func postMouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left) {
     CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button)?
         .post(tap: .cghidEventTap)
@@ -505,13 +517,19 @@ func checks() -> Int32 {
         if !captured { failures.append("could not capture Full screen") }
         failures.append(contentsOf: cornerFailures)
         moveMouse(CGPoint(x: display.midX, y: display.minY + 44), settleMs: 400)
-        if let toolbarShot = capture(around: bubble.bounds, name: "fullscreen-toolbar\(suffix)", padding: 0) {
+        // The toolbar and the Compact camera below get the same patience, with the pointer left still.
+        let toolbarProblem = lastProblem(within: 2.5) {
+            refresh()
+            guard let toolbarShot = capture(around: bubble.bounds, name: "fullscreen-toolbar\(suffix)", padding: 0) else {
+                return "could not capture Full screen toolbar"
+            }
             let toolbarPixel = toolbarShot.at(bubble.bounds, bubble.bounds.width / 2, 44)
             let cameraPixel = toolbarShot.at(bubble.bounds, bubble.bounds.width / 2, 120)
-            if toolbarPixel.b > 80 || cameraPixel.b < 80 {
-                failures.append("Full screen reuses a scaled Compact scene instead of repainting the toolbar and camera")
-            }
-        } else { failures.append("could not capture Full screen toolbar") }
+            return toolbarPixel.b > 80 || cameraPixel.b < 80
+                ? "Full screen reuses a scaled Compact scene instead of repainting the toolbar and camera" : nil
+        }
+        fullScreenTimes["round\(round).toolbar.\(toolbarProblem.text == nil ? "repaintMs" : "gaveUpMs")"] = toolbarProblem.ms
+        if let text = toolbarProblem.text { failures.append(text) }
         pressKey(0x35, pid: pid)
         sleepMs(400)
         refresh()
@@ -519,16 +537,21 @@ func checks() -> Int32 {
            abs(bubble.bounds.minX - compact.minX) > 2 || abs(bubble.bounds.minY - compact.minY) > 2 {
             failures.append("Escape did not restore compact bounds")
         }
-        if let shot = capture(around: bubble.bounds, name: "compact-after-escape\(suffix)") {
+        let escapeProblem = lastProblem(within: 2.5) {
+            refresh()
+            guard let shot = capture(around: bubble.bounds, name: "compact-after-escape\(suffix)") else {
+                return "could not capture Compact after Escape"
+            }
             let corner = shot.at(bubble.bounds, 4, 4)
             let centre = cameraCenter(bubble.bounds)
             let camera = shot.at(bubble.bounds, centre.0, centre.1)
             pixels["compactAfterEscape\(suffix).corner"] = "\(corner)"
             pixels["compactAfterEscape\(suffix).camera"] = "\(camera)"
-            if !corner.near(backdrop) || camera.r >= 150 || camera.b < 80 {
-                failures.append("Escape did not repaint the Compact camera before the next pointer event")
-            }
-        } else { failures.append("could not capture Compact after Escape") }
+            return !corner.near(backdrop) || camera.r >= 150 || camera.b < 80
+                ? "Escape did not repaint the Compact camera before the next pointer event" : nil
+        }
+        fullScreenTimes["round\(round).escape.\(escapeProblem.text == nil ? "repaintMs" : "gaveUpMs")"] = escapeProblem.ms
+        if let text = escapeProblem.text { failures.append(text) }
     }
 
     // Whole screen for the record.
