@@ -491,7 +491,6 @@ impl BubbleOverlay {
                 .overflow_hidden()
                 .child(self.reveal_on_focus(&self.scene_focus[i]))
                 .track_focus(&self.scene_focus[i])
-                .tab_index(0)
                 .role(gpui::Role::Button)
                 .aria_label(scene.name.clone())
                 .aria_selected(active)
@@ -780,7 +779,12 @@ impl BubbleOverlay {
                 .border_1()
                 .border_dashed()
                 .border_color(rgb(0x343438))
-                .when(full, |button| button.opacity(0.5).tab_index(-1).cursor(CursorStyle::Arrow));
+                .when(full, |button| {
+                    button
+                        .opacity(0.5)
+                        .track_focus(&self.focus_for("save-scene", cx).tab_stop(false))
+                        .cursor(CursorStyle::Arrow)
+                });
             if grid {
                 let live_bounds = self.presentation.compact.unwrap_or_else(|| self.guide_base_bounds(window));
                 let area = scenes::work_area_at(live_bounds.origin(), &areas, primary);

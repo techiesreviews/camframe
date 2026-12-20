@@ -309,6 +309,13 @@ impl BubbleOverlay {
             resolution: settings.overlay_resolution,
         };
         let (wake_tx, wake_rx) = async_channel::bounded::<()>(1);
+        // GPUI's test scheduler stops a test whose tasks are woken from another thread, so in
+        // tests the camera thread gets a sender that nobody listens to.
+        #[cfg(test)]
+        let wake_tx = {
+            drop(wake_tx);
+            async_channel::bounded(1).0
+        };
         let initial_view = output_view(&settings, settings.size, window.scale_factor());
         let worker = CameraWorker::start(config.demo_pattern, initial_view, Arc::clone(&slot), wake_tx);
         *lock_unpoisoned(&slot.effect) = (settings.frame_effect == camframe_core::settings::FrameEffect::Blur)
@@ -448,8 +455,8 @@ impl BubbleOverlay {
             scene_status_action: None,
             scene_save_open: false,
             scene_drag: None,
-            scene_focus: std::array::from_fn(|_| cx.focus_handle()),
-            scene_undo_focus: cx.focus_handle(),
+            scene_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            scene_undo_focus: cx.focus_handle().tab_stop(true),
             camera_notice: String::new(),
             link,
             link_commands,
@@ -1294,7 +1301,6 @@ impl BubbleOverlay {
             .aria_label(label)
             .accessibility_id(id)
             .track_focus(&self.focus_for(id, cx))
-            .tab_index(0)
             .border_1()
             .border_color(if selected { rgb(0xeeeeef).into() } else { transparent_black() })
             .aria_toggled(if selected { accesskit::Toggled::True } else { accesskit::Toggled::False })

@@ -46,3 +46,7 @@ objc2 = "0.6"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# A test window, so the keyboard tests press real keys.
+gpui = { package = "gpui-pre", version = "0.3.13", features = ["test-support"] }
