@@ -149,9 +149,26 @@ func postMouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .lef
         .post(tap: .cghidEventTap)
 }
 
+/// Where the pointer is now, in the same global points as the moves.
+func pointerPlace() -> CGPoint {
+    CGEvent(source: nil)?.location ?? CGPoint(x: -1, y: -1)
+}
+
+var pointerMovesSentAgain = 0
+
+/// Moves the pointer and makes sure it got there: the app reads the pointer's place, so a move that
+/// a busy CI Mac dropped would look like an app that does not react.
 func moveMouse(_ p: CGPoint, settleMs: Int = 400) {
-    postMouse(.mouseMoved, p)
-    sleepMs(settleMs)
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let target = CGPoint(x: min(max(p.x, display.minX), display.maxX), y: min(max(p.y, display.minY), display.maxY))
+    for attempt in 1...4 {
+        postMouse(.mouseMoved, p)
+        sleepMs(settleMs)
+        let place = pointerPlace()
+        if abs(place.x - target.x) <= 2 && abs(place.y - target.y) <= 2 { return }
+        log("Pointer is at \(place), not at \(target), after move \(attempt)")
+        if attempt < 4 { pointerMovesSentAgain += 1 }
+    }
 }
 
 func moveMouseAway(from window: CGRect) {
@@ -317,6 +334,11 @@ func checks() -> Int32 {
 
     // 3. Hover: the toolbar and the corner handles show; the empty corner stays see-through.
     moveMouse(global(162, 228))
+    let hoverWait = lastProblem(within: 2.5) {
+        guard let shot = capture(around: bubble.bounds, name: "hover") else { return "no capture" }
+        return shot.at(bubble.bounds, 162, 44).near(backdrop) ? "no toolbar" : nil
+    }
+    log("Hover toolbar: \(hoverWait.text ?? "shown") after \(hoverWait.ms) ms, pointer at \(pointerPlace())")
     if let shot = capture(around: bubble.bounds, name: "hover") {
         pixels["hover.toolbar"] = "\(expectDrawn(shot, "hover toolbar", 162, 44, backdrop))"
         pixels["hover.handle"] = "\(expectDrawn(shot, "hover corner handle", 18, 84, backdrop))"
@@ -529,7 +551,10 @@ func checks() -> Int32 {
                 ? "Full screen reuses a scaled Compact scene instead of repainting the toolbar and camera" : nil
         }
         fullScreenTimes["round\(round).toolbar.\(toolbarProblem.text == nil ? "repaintMs" : "gaveUpMs")"] = toolbarProblem.ms
-        if let text = toolbarProblem.text { failures.append(text) }
+        if let text = toolbarProblem.text {
+            log("Full screen toolbar did not appear, pointer at \(pointerPlace())")
+            failures.append(text)
+        }
         pressKey(0x35, pid: pid)
         sleepMs(400)
         refresh()
@@ -567,6 +592,7 @@ func checks() -> Int32 {
     report["activeAppDuringOtherAppCheck"] = frontApp
     report["pixels"] = pixels
     report["fullScreenRepaintMs"] = fullScreenTimes
+    report["pointerMovesSentAgain"] = pointerMovesSentAgain
     report["backdrop"] = "\(backdrop)"
     report["captureScale"] = circle.scale
     report["rust"] = [
