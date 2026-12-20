@@ -5,7 +5,7 @@
 //! handler and are passed to GPUI through a channel.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+#[cfg_attr(any(test, not(any(target_os = "windows", target_os = "macos"))), allow(dead_code))]
 pub enum TrayCommand {
     ToggleCamera,
     Controls,
@@ -16,10 +16,10 @@ pub enum TrayCommand {
     Quit,
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(all(not(test), any(target_os = "windows", target_os = "macos")))]
 pub use imp::Tray;
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(all(not(test), any(target_os = "windows", target_os = "macos")))]
 mod imp {
     use super::TrayCommand;
     use std::sync::{Arc, Mutex};
@@ -122,11 +122,12 @@ mod imp {
     }
 }
 
-/// Linux has no tray here (development and tests only).
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+/// Linux has no tray here (development only). Tests have none either: macOS allows a menu only on
+/// the main thread, and tests run on other threads.
+#[cfg(any(test, not(any(target_os = "windows", target_os = "macos"))))]
 pub struct Tray;
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(any(test, not(any(target_os = "windows", target_os = "macos"))))]
 impl Tray {
     pub fn new(_camera_shown: bool, _commands: async_channel::Sender<TrayCommand>) -> anyhow::Result<Tray> {
         Ok(Tray)

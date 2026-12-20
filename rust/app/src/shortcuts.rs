@@ -1,12 +1,12 @@
 //! Global shortcuts are registered on GPUI's UI thread, alongside its native message loop.
 use crate::tray::TrayCommand;
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(all(not(test), any(target_os = "windows", target_os = "macos")))]
 pub struct Shortcuts {
     _manager: global_hotkey::GlobalHotKeyManager,
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(all(not(test), any(target_os = "windows", target_os = "macos")))]
 impl Shortcuts {
     pub fn new(commands: async_channel::Sender<TrayCommand>) -> (Option<Self>, Vec<String>) {
         use global_hotkey::{
@@ -62,9 +62,10 @@ impl Shortcuts {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+/// Tests register no shortcuts, so a test run never takes keys from the computer it runs on.
+#[cfg(any(test, not(any(target_os = "windows", target_os = "macos"))))]
 pub struct Shortcuts;
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(any(test, not(any(target_os = "windows", target_os = "macos"))))]
 impl Shortcuts {
     pub fn new(_: async_channel::Sender<TrayCommand>) -> (Option<Self>, Vec<String>) {
         (Some(Self), Vec::new())
