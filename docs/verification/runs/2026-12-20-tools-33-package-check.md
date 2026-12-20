@@ -34,7 +34,7 @@ Not run. Nobody installed these downloads on a real computer.
 
 ## Regressions and surprises
 
-In the same workflow run (50553927477) the Rust app's desktop check failed twice on macOS arm64, with two different messages: first the Full screen toolbar check, then the Escape check in its third round. This change touches no Rust code, and the same Rust code passed in run 50553557598. The check looked too early on a slow machine. PR #90 makes it wait for the window to settle.
+In the same workflow run (50553927477) the Rust app's desktop check failed twice on macOS arm64, with two different messages: first the Full screen toolbar check, then the Escape check in its third round. This change touches no Rust code, and the same Rust code passed in run 50553557598. The cause is not known. The Full screen toolbar failure still happens now and then after PR #90 gave the check more time (KG-21).
 
 ## Release decision
 
