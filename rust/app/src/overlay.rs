@@ -32,6 +32,8 @@ use crate::prefs::Prefs;
 use crate::tray::{Tray, TrayCommand};
 #[path = "guide.rs"]
 mod guide;
+#[path = "keyboard_control.rs"]
+mod keyboard_control;
 #[path = "presentation.rs"]
 mod presentation;
 #[path = "prompter_control.rs"]
@@ -244,7 +246,12 @@ pub struct BubbleOverlay {
     accessibility_scan: Instant,
     guide_step: Option<usize>,
     demo_pattern: bool,
-    announcement: String,
+    announcer: camframe_core::announcer::Announcer,
+    focus_handles: std::cell::RefCell<std::collections::HashMap<String, FocusHandle>>,
+    /// The control that opened the settings.
+    settings_invoker: Option<FocusHandle>,
+    /// The control the settings last scrolled to.
+    revealed_focus: std::rc::Rc<std::cell::RefCell<Option<FocusHandle>>>,
 }
 
 impl BubbleOverlay {
@@ -257,6 +264,7 @@ impl BubbleOverlay {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        cx.on_focus_lost(window, |this, window, cx| this.recover_focus(window, cx)).detach();
         let color_input = cx.new(|cx| {
             crate::text_field::TextField::new(
                 settings.effect_color.clone(),
@@ -451,7 +459,10 @@ impl BubbleOverlay {
             accessibility_scan: Instant::now() - Duration::from_secs(2),
             guide_step: None,
             demo_pattern: config.demo_pattern,
-            announcement: String::new(),
+            announcer: Default::default(),
+            focus_handles: Default::default(),
+            settings_invoker: None,
+            revealed_focus: Default::default(),
         }
     }
 
@@ -585,6 +596,7 @@ impl BubbleOverlay {
         }
         self.tick_presentation(window, cx);
         self.track_position(window, now);
+        self.announce_changes(now, cx);
         let Some(cursor) = platform::cursor_position(window) else {
             // Linux (development only): GPUI's own hover drives the chrome; see `render`.
             if self.interaction.tick(now) {
@@ -709,9 +721,17 @@ impl BubbleOverlay {
     fn finish_resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(resize) = self.resize.take() else { return };
         self.interaction.resizing = false;
-        let mut next = self.settings.after_hand_resize(&serde_json::json!({ "size": resize.size }));
+        self.keep_resize(resize.size, resize.origin);
+        self.save_now();
+        self.sync_capture_view(window, cx);
+        cx.notify();
+    }
+
+    /// Puts a new size and place in the settings and the open Scene.
+    fn keep_resize(&mut self, size: u32, origin: Point) {
+        let mut next = self.settings.after_hand_resize(&serde_json::json!({ "size": size }));
         if !self.pinned_position {
-            next.position = Some(resize.origin);
+            next.position = Some(origin);
         }
         let before = self.settings.clone();
         self.settings = next;
@@ -722,9 +742,6 @@ impl BubbleOverlay {
             &serde_json::json!({"size":self.settings.size,"position":self.settings.position}),
             self.now_ms(),
         );
-        self.save_now();
-        self.sync_capture_view(window, cx);
-        cx.notify();
     }
 
     /// Changes the shape and keeps the window's centre where it was, as 0.9.0 does.
@@ -794,6 +811,7 @@ impl BubbleOverlay {
                 if self.settings_tab.is_none() {
                     self.toggle_settings(window, cx);
                 }
+                self.focus_for("camera-tab", cx).focus(window, cx);
                 window.activate_window();
             }
             TrayCommand::Fullscreen => self.set_fullscreen(!self.presentation.fullscreen, window, cx),
@@ -823,7 +841,20 @@ impl BubbleOverlay {
         });
     }
 
-    fn render_toolbar(&self, window_width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    fn chrome_visible(&self, window: &Window, cx: &App) -> bool {
+        let open = if self.presentation.fullscreen {
+            self.presentation.chrome_shown || self.settings_tab.is_some() || self.framing
+        } else {
+            self.interaction.hovered()
+                || self.resize.is_some()
+                || self.settings_tab.is_some()
+                || self.framing
+                || self.guide_step.is_some()
+        };
+        open || self.keyboard_in_chrome(window, cx)
+    }
+
+    fn render_toolbar(&self, window_width: f32, keyboard: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let (mut left, top, mut width, height) = toolbar_box(self.settings.shape, self.size());
         if self.presentation.fullscreen {
             width = camframe_core::interaction::TOOLBAR_MAX_WIDTH;
@@ -847,7 +878,8 @@ impl BubbleOverlay {
         if self.framing {
             return bar
                 .child(
-                    toolbar_button("position-button", "icons/crosshair.svg", 36.0, true, cx)
+                    self.toolbar_button("position-button", "icons/crosshair.svg", 36.0, true, cx)
+                        .aria_label("Stop framing. Arrow keys move the picture, plus and minus zoom, 0 resets.")
                         .on_click(cx.listener(|this, _, window, cx| this.toggle_framing(window, cx))),
                 )
                 .child(
@@ -863,15 +895,19 @@ impl BubbleOverlay {
                                 .text_color(rgb(0xf4f4f5))
                                 .child(format!("Zoom {}%", self.settings.camera_zoom)),
                         )
-                        .child("Drag · Scroll · Double-click resets"),
+                        .child(if keyboard {
+                            "Arrows · + and − · 0 resets"
+                        } else {
+                            "Drag · Scroll · Double-click resets"
+                        }),
                 );
         }
         bar.child(
-            toolbar_button("close-button", "icons/x-circle.svg", button_width, false, cx)
+            self.toolbar_button("close-button", "icons/x-circle.svg", button_width, false, cx)
                 .on_click(|_, _, cx| cx.quit()),
         )
         .child(
-            toolbar_button(
+            self.toolbar_button(
                 "fullscreen-button",
                 if self.presentation.fullscreen { "icons/corners-in.svg" } else { "icons/corners-out.svg" },
                 button_width,
@@ -883,15 +919,15 @@ impl BubbleOverlay {
             ),
         )
         .child(
-            toolbar_button("shape-button", "icons/circle.svg", button_width, false, cx)
+            self.toolbar_button("shape-button", "icons/circle.svg", button_width, false, cx)
                 .on_click(cx.listener(|this, _, window, cx| this.set_shape(this.settings.shape.next(), window, cx))),
         )
         .child(
-            toolbar_button("position-button", "icons/crosshair.svg", button_width, false, cx)
+            self.toolbar_button("position-button", "icons/crosshair.svg", button_width, false, cx)
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_framing(window, cx))),
         )
         .child(
-            toolbar_button("prompter-button", "icons/scroll.svg", button_width, self.link.is_some(), cx)
+            self.toolbar_button("prompter-button", "icons/scroll.svg", button_width, self.link.is_some(), cx)
                 .aria_label(if self.link.is_some() {
                     "Prompter link: on"
                 } else if self.link_message.is_empty() {
@@ -913,7 +949,7 @@ impl BubbleOverlay {
                 }),
         )
         .child(
-            toolbar_button(
+            self.toolbar_button(
                 "controls-button",
                 "icons/sliders-horizontal.svg",
                 button_width,
@@ -974,16 +1010,10 @@ impl BubbleOverlay {
                     return;
                 }
                 let Some((start, position)) = this.framing_drag else { return };
-                let (width, height) = if this.presentation.fullscreen {
-                    (f64::from(window.bounds().size.width), f64::from(window.bounds().size.height))
-                } else {
-                    let (w, h) = dimensions_for(this.settings.shape, this.size());
-                    (f64::from(w), f64::from(h))
-                };
                 let next = camframe_core::framing::camera_position_after_drag(
                     position,
                     (f64::from(event.position.x) - start.0, f64::from(event.position.y) - start.1),
-                    (width, height),
+                    this.framing_surface(window),
                     this.settings.mirror,
                     this.settings.camera_zoom,
                 );
@@ -1133,15 +1163,7 @@ impl Render for BubbleOverlay {
         let viewport = window.viewport_size();
         let (window_width, window_height) = (f32::from(viewport.width), f32::from(viewport.height));
         let (camera_width, camera_height) = (camera_width as f32, camera_height as f32);
-        let show_chrome = if self.presentation.fullscreen {
-            self.presentation.chrome_shown || self.settings_tab.is_some() || self.framing
-        } else {
-            self.interaction.hovered()
-                || self.resize.is_some()
-                || self.settings_tab.is_some()
-                || self.framing
-                || self.guide_step.is_some()
-        };
+        let show_chrome = self.chrome_visible(window, cx);
 
         div()
             .id("overlay-root")
@@ -1200,37 +1222,7 @@ impl Render for BubbleOverlay {
                     this.run_scene_action(scenes_panel::SceneAction::UndoLatest, window, cx);
                     return;
                 }
-                if event.keystroke.key == "escape" {
-                    if this.guide_step.is_some() {
-                        this.finish_guide(window, cx);
-                        return;
-                    }
-                    if this.scene_save_open {
-                        this.scene_save_open = false;
-                        cx.notify();
-                        return;
-                    }
-                    if let Some(id) = this.scene_rename.take() {
-                        this.scene_input.update(cx, |input, cx| input.set_text(String::new(), cx));
-                        if let Some(index) = this.settings.presets.iter().position(|s| s.id == id) {
-                            this.scene_focus[index].focus(window, cx);
-                        }
-                        cx.notify();
-                        return;
-                    }
-                    if this.open_select.take().is_some() {
-                        cx.notify();
-                        return;
-                    }
-                    if this.presentation.fullscreen {
-                        this.set_fullscreen(false, window, cx);
-                    }
-                    if this.settings_tab.is_some() {
-                        this.toggle_settings(window, cx);
-                    }
-                    this.framing = false;
-                    cx.notify();
-                }
+                this.handle_key(event, window, cx);
             }))
             .when(
                 !self.presentation.fullscreen
@@ -1259,14 +1251,15 @@ impl Render for BubbleOverlay {
                 cx,
             ))
             .when(show_chrome, |root| {
-                root.child(self.render_toolbar(window_width, cx)).when(!self.presentation.fullscreen, |root| {
-                    root.children(self.render_handles(camera_width, camera_height, cx))
-                })
+                root.child(self.render_toolbar(window_width, window.last_input_was_keyboard(), cx))
+                    .when(!self.presentation.fullscreen, |root| {
+                        root.children(self.render_handles(camera_width, camera_height, cx))
+                    })
             })
             .when(self.settings_tab.is_some(), |root| root.child(self.render_settings(window, cx)))
             .when(self.guide_step.is_some(), |root| root.child(self.render_guide(cx)))
             .child({
-                let announcement = self.announcement.clone();
+                let announcement = self.announcer.text().to_owned();
                 div().id("announcements").role(gpui::Role::Status).a11y_synthetic_children(move |tree| {
                     let id = tree.synthetic_node_id("live-status");
                     let mut node = accesskit::Node::new(accesskit::Role::Status);
@@ -1278,51 +1271,55 @@ impl Render for BubbleOverlay {
     }
 }
 
-fn toolbar_button(
-    id: &'static str,
-    icon: &'static str,
-    width: f32,
-    selected: bool,
-    _cx: &mut Context<BubbleOverlay>,
-) -> gpui::Stateful<gpui::Div> {
-    let label = match id {
-        "close-button" => "Quit CamFrame",
-        "fullscreen-button" => "Full screen",
-        "shape-button" => "Change camera shape",
-        "position-button" => "Frame camera",
-        "prompter-button" => "Prompter link",
-        _ => "Open camera controls",
-    };
-    div()
-        .id(id)
-        .role(gpui::Role::Button)
-        .aria_label(label)
-        .accessibility_id(id)
-        .tab_index(0)
-        .border_1()
-        .border_color(if selected { rgb(0xeeeeef).into() } else { transparent_black() })
-        .aria_toggled(if selected { accesskit::Toggled::True } else { accesskit::Toggled::False })
-        .focus(|style| style.border_color(rgb(0xffffff)))
-        .w(px(width))
-        .min_w_0()
-        .flex_shrink_0()
-        .h(px(TOOLBAR_BUTTON))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(8.0))
-        .cursor_pointer()
-        .text_color(rgb(0x8b8b90))
-        .group("toolbar-button")
-        .hover(|style| style.bg(rgb(0x19191b)).text_color(rgb(0xe5e5e5)))
-        .child(
-            svg()
-                .path(icon)
-                .size(px(TOOLBAR_ICON))
-                .flex_shrink_0()
-                .text_color(rgb(if selected { 0xe8e8e8 } else { 0x8b8b90 }))
-                .group_hover("toolbar-button", |s| s.text_color(rgb(0xe5e5e5))),
-        )
+impl BubbleOverlay {
+    fn toolbar_button(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        width: f32,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let label = match id {
+            "close-button" => "Quit CamFrame",
+            "fullscreen-button" => "Full screen",
+            "shape-button" => "Change camera shape",
+            "position-button" => "Frame camera",
+            "prompter-button" => "Prompter link",
+            _ => "Open camera controls",
+        };
+        div()
+            .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .accessibility_id(id)
+            .track_focus(&self.focus_for(id, cx))
+            .tab_index(0)
+            .border_1()
+            .border_color(if selected { rgb(0xeeeeef).into() } else { transparent_black() })
+            .aria_toggled(if selected { accesskit::Toggled::True } else { accesskit::Toggled::False })
+            .focus(|style| style.border_color(rgb(0xffffff)))
+            .w(px(width))
+            .min_w_0()
+            .flex_shrink_0()
+            .h(px(TOOLBAR_BUTTON))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.0))
+            .cursor_pointer()
+            .text_color(rgb(0x8b8b90))
+            .group("toolbar-button")
+            .hover(|style| style.bg(rgb(0x19191b)).text_color(rgb(0xe5e5e5)))
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(TOOLBAR_ICON))
+                    .flex_shrink_0()
+                    .text_color(rgb(if selected { 0xe8e8e8 } else { 0x8b8b90 }))
+                    .group_hover("toolbar-button", |s| s.text_color(rgb(0xe5e5e5))),
+            )
+    }
 }
 
 /// The capture size in device pixels and the framing from Preferences.

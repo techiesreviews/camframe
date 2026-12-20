@@ -89,7 +89,7 @@ impl BubbleOverlay {
         self.sync_color_input(cx);
         self.camera_notice.clear();
         self.active_scene_id = scene.id;
-        self.announcement = scene.name;
+        self.announcer.say(scene.name);
         self.scene_edits.clear_change();
         let bounds = geometry::window_size(self.settings.shape, self.size())
             .at(self.settings.position.unwrap_or(compact.origin()));
@@ -118,6 +118,7 @@ impl BubbleOverlay {
                 self.scene_status.clear();
                 self.scene_save_open = false;
                 self.scene_rename = None;
+                self.focus_for("save-scene", cx).focus(window, cx);
                 if !renaming {
                     self.scene_edits.clear_change();
                     self.scene_edits.clear_delete();
@@ -236,6 +237,7 @@ impl BubbleOverlay {
                 self.scene_save_open = false;
                 self.scene_rename = None;
                 self.scene_status.clear();
+                self.focus_for("save-scene", cx).focus(window, cx);
             }
             SceneAction::Import => self.import_scene_file(window, cx),
             SceneAction::Export => self.export_scene_file(window, cx),
@@ -285,7 +287,7 @@ impl BubbleOverlay {
                         this.scene_status_ok = false;
                     }
                 }
-                this.announcement = this.scene_status.clone();
+                this.announcer.say(this.scene_status.clone());
                 this.scene_status_action = Some("Import");
                 this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
                 cx.notify();
@@ -311,7 +313,7 @@ impl BubbleOverlay {
                     Ok(()) => format!("Exported {exported_count}"),
                     Err(error) => format!("Export failed: {error}"),
                 };
-                this.announcement = this.scene_status.clone();
+                this.announcer.say(this.scene_status.clone());
                 this.scene_status_action = Some("Export");
                 this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
                 cx.notify();
@@ -487,6 +489,7 @@ impl BubbleOverlay {
                 .w(px(row_width))
                 .min_w_0()
                 .overflow_hidden()
+                .child(self.reveal_on_focus(&self.scene_focus[i]))
                 .track_focus(&self.scene_focus[i])
                 .tab_index(0)
                 .role(gpui::Role::Button)
@@ -627,6 +630,7 @@ impl BubbleOverlay {
                             .right(px(7.0))
                             .bg(rgb(0x0c0c0d))
                             .opacity(if focused { 1.0 } else { 0.0 })
+                            .focus(|s| s.opacity(1.0))
                             .group_hover("scene", |s| s.opacity(1.0)),
                         );
                 } else {
@@ -689,6 +693,7 @@ impl BubbleOverlay {
                                 .gap(px(1.0))
                                 .bg(rgb(0x1c1c1f))
                                 .opacity(if focused { 1.0 } else { 0.0 })
+                                .focus(|s| s.opacity(1.0))
                                 .group_hover("scene", |s| s.opacity(1.0))
                                 .child(self.scene_icon(
                                     format!("rename-{}", scene.id),
@@ -741,7 +746,13 @@ impl BubbleOverlay {
                     .p(px(6.0))
                     .rounded(px(8.0))
                     .bg(rgb(0x27272a))
-                    .child(div().flex_1().min_w_0().child(self.scene_input.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.reveal_on_focus(&self.scene_input.focus_handle(cx)))
+                            .child(self.scene_input.clone()),
+                    )
                     .child(
                         self.control(
                             "save-scene".into(),
