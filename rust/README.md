@@ -88,6 +88,8 @@ the native device's stable id afterwards.
 - `app/`: the GPUI app: the bubble (`overlay.rs`), the camera (`camera.rs`), the tray, Preferences
   on disk, and the Windows and macOS window fixes (`win32_overlay.rs`, `mac_overlay.rs`).
 - `scripts/verify-windows.ps1`, `scripts/verify-macos.swift`: real-desktop checks the CI jobs run.
+- `scripts/verify-macos-retry.sh`: repeats the Mac check when the late Full screen toolbar (KG-21 in
+  `docs/known-gaps.md`) is its only failure, at most three tries.
 
 ## Checks
 
