@@ -163,6 +163,13 @@ Not yet seen by hand on Windows: the Setup and Portable launch; the update from 
 
 The published Portable (`CamFrame-Portable-0.9.0-Windows-x64.exe`) is 101385890 bytes, about 10 MB smaller than 0.8.0's (111524428), while the Setup is about the same size. PR #61 moved Electron from 44.7.0 to 44.11.3 and Electron Builder from 26.17.0 to 26.18.1; either may pack the Portable differently. Its contents were not inspected (ASAR, locales, fonts), so the cause is unknown.
 
+## KG-20 — The Rust app's keyboard control has not been heard with a screen reader
+
+**Status:** Open, 2026-12-20 (Orbit TOOLS-27, GitHub issue #16).
+**Evidence:** Automated: key-press tests in `rust/app/src/keyboard_control.rs`, rules in `rust/core/src/keyboard.rs` and `announcer.rs`, and a real-key move and resize check in `rust/scripts/verify-windows.ps1` (`verification/runs/2026-12-20-tools-27-keyboard.md`).
+
+Not yet checked by a person: what NVDA and VoiceOver say for each control and announcement, whether held keys stay quiet, and moving or resizing the Overlay by keyboard on a Mac.
+
 ## KG-21 — The Rust app's Full screen toolbar sometimes appears late on GitHub's Apple Silicon Macs
 
 **Status:** Open, 2026-12-20 (Orbit TOOLS-524).
