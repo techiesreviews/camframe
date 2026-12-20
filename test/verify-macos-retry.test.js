@@ -11,7 +11,7 @@ const late = 'Full screen reuses a scaled Compact scene instead of repainting th
 const skip = process.platform === 'win32' && 'the script only runs on Macs'
 
 // Each entry is one try of a stand-in check: the failures it prints, none for a pass.
-function run(t, tries) {
+function run(t, tries, failCode = 1) {
   const dir = mkdtempSync(join(tmpdir(), 'verify-retry-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   tries.forEach((failures, index) => {
@@ -25,7 +25,7 @@ function run(t, tries) {
 n=$(($(cat "${dir}/count" 2>/dev/null || echo 0) + 1)); echo $n > "${dir}/count"
 mkdir -p "$4"; echo $n > "$4/picture"
 cat "${dir}/try$n" >&2
-! grep -q FAILED "${dir}/try$n"
+if grep -q FAILED "${dir}/try$n"; then exit ${failCode}; fi
 `, { mode: 0o755 })
   const out = join(dir, 'out')
   const result = spawnSync('bash', [script, check, 'app', out], { encoding: 'utf8' })
@@ -54,6 +54,8 @@ test('any other failure fails at once, also next to a late toolbar', { skip }, (
   assert.equal(run(t, [['Escape did not restore compact bounds']]).count, 1)
   const both = run(t, [[late, 'Escape did not restore compact bounds']])
   assert.deepEqual([both.status, both.count], [1, 1])
+  const crash = run(t, [[late]], 2)
+  assert.deepEqual([crash.status, crash.count, crash.warnings], [2, 1, 0])
 })
 
 test('the wording the retry looks for is the one the Mac check prints, and both checks use the retry', () => {

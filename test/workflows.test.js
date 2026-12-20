@@ -27,13 +27,19 @@ test('dev-test-build.yml builds every push to dev and can publish nothing', () =
   assert.doesNotMatch(devTestBuild, /secrets[.:]|: write|gh release|tags:/)
 })
 
-test('every download dev-test-build.yml links is uploaded under that name', () => {
+test('dev-test-build.yml links every build it uploads, and nothing else', () => {
   const platforms = [...devTestBuild.matchAll(/^ {10}- platform: (\S+)$/gm)].map((match) => match[1])
   const uploaded = ['dev-test-build.yml', 'rust-windows.yml', 'rust-macos.yml']
     .flatMap((name) => [...workflow(name).matchAll(/^ {10}name: (\S.*)$/gm)].map((match) => match[1]))
     .flatMap((name) => (name.includes('${{ matrix.platform }}') ? platforms.map((platform) => name.replace('${{ matrix.platform }}', platform)) : [name]))
     .flatMap((name) => (name.includes('${{ matrix.arch }}') ? ['arm64', 'x64'].map((arch) => name.replace('${{ matrix.arch }}', arch)) : [name]))
   const linked = [...devTestBuild.matchAll(/^ {12}link (\S+) '/gm)].map((match) => match[1])
-  assert.equal(linked.length, 6)
-  for (const name of linked) assert.ok(uploaded.includes(name), `${name} is uploaded by no job`)
+  const builds = uploaded.filter((name) => !/parity|verification/.test(name))
+  assert.deepEqual(linked.toSorted(), builds.toSorted())
+})
+
+test('dev-test-build.yml builds the Electron app with the commands build-desktop.yml uses', () => {
+  const commands = (text) => [...text.matchAll(/^ +command: (.+)$/gm)].map((match) => match[1])
+  assert.equal(commands(devTestBuild).length, 3)
+  assert.deepEqual(commands(devTestBuild), commands(workflow('build-desktop.yml')))
 })
