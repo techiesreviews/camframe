@@ -360,6 +360,23 @@ try {
     if ($afterSpace.B -lt 80) { $failures += 'Space did not close Camera controls exactly once' }
     $keyboardBmp.Dispose()
 
+    # Real keys move and resize the Overlay, and the opposite keys bring it back.
+    Refresh-Rect
+    $keyStart = @($rect.Left, $rect.Top, ($rect.Right - $rect.Left))
+    foreach ($step in @(
+            @('{RIGHT}{DOWN}', 10, 10, 0, 'The arrow keys did not move the Overlay by 10 pixels'),
+            @('{LEFT}{UP}', 0, 0, 0, 'The opposite arrow keys did not bring the Overlay back'),
+            @('=', $null, $null, 10, 'The plus key did not make the Overlay 10 pixels larger'),
+            @('-', 0, 0, 0, 'The minus key did not bring the old size back'))) {
+        [System.Windows.Forms.SendKeys]::SendWait($step[0])
+        Start-Sleep -Milliseconds 350
+        Refresh-Rect
+        $now = @(($rect.Left - $keyStart[0]), ($rect.Top - $keyStart[1]), ($rect.Right - $rect.Left - $keyStart[2]))
+        if ($now[2] -ne $step[3] -or ($null -ne $step[1] -and ($now[0] -ne $step[1] -or $now[1] -ne $step[2]))) {
+            $failures += "$($step[4]): moved $($now[0]), $($now[1]), grew $($now[2])"
+        }
+    }
+
     # Full screen must work from the real toolbar and cover the display, then Escape restores
     # the exact compact bounds. Earlier checks exercised neither path.
     Refresh-Rect

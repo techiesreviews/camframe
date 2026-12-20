@@ -67,6 +67,30 @@ and Help reopens it. Native reduced-motion and high-contrast settings are checke
 Controls expose names, states and focus to screen readers; Scene changes have a live announcement.
 NVDA and VoiceOver still require a human check.
 
+### Keyboard
+
+Every control works without a mouse. Tab and Shift+Tab walk through the controls, also when the
+toolbar is hidden, and Enter or Space presses the focused one.
+
+| Where | Keys | What happens |
+| --- | --- | --- |
+| Compact | Arrows | Move the Overlay 10 pixels, or 50 with Shift |
+| Compact | `+` (or `=`) and `-` | Make the Overlay 10 pixels larger or smaller |
+| Camera framing | Arrows | Pan the camera picture, in larger steps with Shift |
+| Camera framing | `+` and `-`, `0` | Zoom in and out, and reset the framing |
+| Settings | Arrows, Home, End | Change the focused slider |
+| Scenes | Arrows, Enter or Space | Pick a Scene and apply it |
+| Scenes | Alt+arrows, F2, Delete, Ctrl/Cmd+Z | Reorder, rename, delete, and undo the delete |
+| Anywhere | Escape | Close the innermost open layer. Full screen closes last |
+| Any app | Ctrl/Cmd+Shift with C, H, F, P or 1 to 6 | Controls, show or hide, Full screen, next Scene, a Scene by number |
+
+Full screen has no move or resize keys. Opening settings with the keyboard puts focus on the Camera
+tab, and closing them puts it back on the control that opened them.
+
+Screen readers hear one short message for a new position, size, zoom or framing, for Full screen on
+and off, and for camera, Prompter and Scene changes. While a key is held down, only the last value
+is read.
+
 CI produces a Windows per-user NSIS installer and a single-file Portable executable, and Mac DMG
 and ZIP downloads for both ARM and Intel, with a separate identity from 0.9.0. Installation and
 uninstallation do not remove 0.9.0 or either settings folder. These test builds publish nothing; a
