@@ -320,6 +320,35 @@ pub fn resize_from_corner(shape: Shape, size: u32, window: Rect, corner: Corner,
     (next, position)
 }
 
+/// Where a keyboard step takes the Overlay: as far along `delta` as keeps at least as much of the
+/// camera on the displays as now. It stops at an outer edge and crosses to a display beside it.
+pub fn nudge(window: Rect, delta: (i64, i64), areas: &[Rect]) -> Point {
+    let share = visible_share(camera_rect_for(window), areas);
+    let steps = delta.0.abs().max(delta.1.abs());
+    (1..=steps)
+        .rev()
+        .map(|step| Point { x: window.x + delta.0 * step / steps, y: window.y + delta.1 * step / steps })
+        .find(|&place| visible_share(camera_rect_for(window.at(place)), areas) >= share)
+        .unwrap_or(window.origin())
+}
+
+/// The size and place after a keyboard resize by `change`. The Overlay grows toward the middle of
+/// its display, so it stays on screen when it sits in a corner.
+pub fn resize_by_key(shape: Shape, size: u32, window: Rect, change: i64, work_area: Rect) -> (u32, Point) {
+    let (window_x, window_y) = window.center();
+    let (area_x, area_y) = work_area.center();
+    let corner = match (window_x > area_x, window_y > area_y) {
+        (true, true) => Corner::TopLeft,
+        (false, true) => Corner::TopRight,
+        (true, false) => Corner::BottomLeft,
+        (false, false) => Corner::BottomRight,
+    };
+    let (width, _) = dimensions_for(shape, size);
+    let outward = if corner.is_left() { -1.0 } else { 1.0 };
+    let horizontal = outward * change as f64 * f64::from(width) / f64::from(size);
+    resize_from_corner(shape, size, window, corner, (horizontal, 0.0))
+}
+
 /// The corner radius of the camera surface (`docs/visual-spec.md`): a circle is round, a rounded
 /// square 16% of its side, portrait and landscape 12% of the short side.
 pub fn corner_radius(shape: Shape, size: u32) -> f64 {
@@ -364,6 +393,45 @@ pub fn interpolate_bounds(from: Rect, to: Rect, progress: f64) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyboard_step_stops_at_the_edge_and_crosses_to_the_next_display() {
+        let left = Rect::new(0, 0, 1000, 800);
+        let right = Rect::new(1000, 0, 1000, 800);
+        let window = window_size(Shape::Circle, 300);
+        let camera = camera_rect_for(window);
+        let flush = window.at(Point { x: 1000 - camera.x - camera.width, y: 100 });
+        let near = flush.at(Point { x: flush.x - 4, y: 100 });
+        assert_eq!(nudge(near, (-10, 0), &[left]), Point { x: near.x - 10, y: 100 });
+        assert_eq!(nudge(near, (10, 0), &[left]), flush.origin());
+        assert_eq!(nudge(flush, (50, 0), &[left]), flush.origin());
+        assert_eq!(nudge(flush, (50, 0), &[left, right]), Point { x: flush.x + 50, y: 100 });
+    }
+
+    #[test]
+    fn an_overlay_partly_off_screen_moves_back_in_but_not_further_out() {
+        let area = Rect::new(0, 0, 1000, 800);
+        let window = window_size(Shape::Circle, 300).at(Point { x: -100, y: 100 });
+        assert_eq!(nudge(window, (10, 0), &[area]), Point { x: -90, y: 100 });
+        assert_eq!(nudge(window, (-10, 0), &[area]), window.origin());
+    }
+
+    #[test]
+    fn a_keyboard_resize_grows_toward_the_middle_and_keeps_the_limits() {
+        let area = Rect::new(0, 0, 2000, 1200);
+        let window = window_size(Shape::Circle, 300);
+        let corner = window.at(Point { x: 1600, y: 800 });
+        assert_eq!(resize_by_key(Shape::Circle, 300, corner, 10, area), (310, Point { x: 1590, y: 790 }));
+        assert_eq!(resize_by_key(Shape::Circle, 300, window, 10, area), (310, window.origin()));
+        for shape in [Shape::Circle, Shape::Portrait, Shape::Landscape] {
+            assert_eq!(resize_by_key(shape, 300, corner, -10, area).0, 290);
+        }
+        assert_eq!(resize_by_key(Shape::Circle, CAMERA_SIZE_MAX, corner, 10, area), (CAMERA_SIZE_MAX, corner.origin()));
+        assert_eq!(
+            resize_by_key(Shape::Circle, CAMERA_SIZE_MIN, corner, -10, area),
+            (CAMERA_SIZE_MIN, corner.origin())
+        );
+    }
 
     #[test]
     fn full_screen_return_keeps_compact_bounds_and_heals_a_removed_display() {
