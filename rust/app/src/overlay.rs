@@ -621,17 +621,7 @@ impl BubbleOverlay {
         if self.presentation.fullscreen {
             let bounds = window.bounds();
             let local = (cursor.0 - f64::from(bounds.origin.x), cursor.1 - f64::from(bounds.origin.y));
-            if camframe_core::interaction::fullscreen_toolbar_hotspot(local, f64::from(bounds.size.width)) {
-                self.presentation.chrome_at = now;
-                if !self.presentation.chrome_shown {
-                    self.presentation.chrome_shown = true;
-                    cx.notify();
-                }
-            } else if self.presentation.chrome_shown
-                && now.saturating_sub(self.presentation.chrome_at)
-                    >= camframe_core::interaction::FULLSCREEN_TOOLBAR_HIDE_DELAY_MS
-            {
-                self.presentation.chrome_shown = false;
+            if self.presentation.toolbar.pointer(local, f64::from(bounds.size.width), now) {
                 cx.notify();
             }
             platform::set_click_through(window, false);
@@ -855,7 +845,7 @@ impl BubbleOverlay {
 
     fn chrome_visible(&self, window: &Window, cx: &App) -> bool {
         let open = if self.presentation.fullscreen {
-            self.presentation.chrome_shown || self.settings_tab.is_some() || self.framing
+            self.presentation.toolbar.shown() || self.settings_tab.is_some() || self.framing
         } else {
             self.interaction.hovered()
                 || self.resize.is_some()

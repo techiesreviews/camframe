@@ -127,6 +127,42 @@ impl Interaction {
     }
 }
 
+/// Whether the Full screen toolbar shows. It shows while the pointer is near it at the top centre
+/// and hides a moment after the pointer leaves.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FullscreenToolbar {
+    shown: bool,
+    near_at: u64,
+}
+
+impl FullscreenToolbar {
+    pub fn shown(&self) -> bool {
+        self.shown
+    }
+
+    /// Shows the toolbar at `now` and starts its hide delay, as when Full screen turns on or off.
+    pub fn show(&mut self, now: u64) {
+        self.shown = true;
+        self.near_at = now;
+    }
+
+    /// The pointer was polled at `now`, at `point` in a window `window_width` wide. Returns whether
+    /// `shown` changed.
+    pub fn pointer(&mut self, point: (f64, f64), window_width: f64, now: u64) -> bool {
+        if fullscreen_toolbar_hotspot(point, window_width) {
+            self.near_at = now;
+            let changed = !self.shown;
+            self.shown = true;
+            changed
+        } else if self.shown && now.saturating_sub(self.near_at) >= FULLSCREEN_TOOLBAR_HIDE_DELAY_MS {
+            self.shown = false;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +173,29 @@ mod tests {
         assert!(fullscreen_toolbar_hotspot((960.0, 44.0), 1920.0));
         assert!(!fullscreen_toolbar_hotspot((100.0, 44.0), 1920.0));
         assert!(!fullscreen_toolbar_hotspot((960.0, 100.0), 1920.0));
+    }
+
+    #[test]
+    fn the_full_screen_toolbar_shows_near_the_top_and_hides_a_moment_after_the_pointer_leaves() {
+        let mut toolbar = FullscreenToolbar::default();
+        assert!(!toolbar.shown());
+        assert!(!toolbar.pointer((100.0, 500.0), 1920.0, 0), "far away: stays hidden");
+        assert!(toolbar.pointer((960.0, 44.0), 1920.0, 100), "near the top centre: shows");
+        assert!(!toolbar.pointer((960.0, 44.0), 1920.0, 150), "already shown");
+        assert!(!toolbar.pointer((100.0, 500.0), 1920.0, 150 + FULLSCREEN_TOOLBAR_HIDE_DELAY_MS - 1));
+        assert!(toolbar.shown(), "still shown during the delay");
+        assert!(toolbar.pointer((100.0, 500.0), 1920.0, 150 + FULLSCREEN_TOOLBAR_HIDE_DELAY_MS));
+        assert!(!toolbar.shown());
+    }
+
+    #[test]
+    fn turning_full_screen_on_shows_the_toolbar_for_the_hide_delay() {
+        let mut toolbar = FullscreenToolbar::default();
+        toolbar.show(1_000);
+        assert!(toolbar.shown());
+        assert!(!toolbar.pointer((100.0, 500.0), 1920.0, 1_000 + FULLSCREEN_TOOLBAR_HIDE_DELAY_MS - 1));
+        assert!(toolbar.pointer((100.0, 500.0), 1920.0, 1_000 + FULLSCREEN_TOOLBAR_HIDE_DELAY_MS));
+        assert!(!toolbar.shown());
     }
 
     #[test]
