@@ -56,9 +56,8 @@ impl Announcer {
     pub fn tick(&mut self, now: f64) -> bool {
         match self.pending.take() {
             Some((text, due)) if now >= due => {
-                let changed = self.text != text;
-                self.text = text;
-                changed
+                self.say(text);
+                true
             }
             waiting => {
                 self.pending = waiting;
@@ -104,6 +103,27 @@ mod tests {
             assert_ne!(announcer.text(), before);
             before = announcer.text().to_owned();
         }
+    }
+
+    #[test]
+    fn a_settled_sentence_that_repeats_is_said_again() {
+        let mut announcer = Announcer::default();
+        announcer.say_after_settling("Camera framing reset", 0.0);
+        assert!(announcer.tick(SETTLE_MS));
+        let before = announcer.text().to_owned();
+        announcer.say_after_settling("Camera framing reset", 1000.0);
+        assert!(announcer.tick(1000.0 + SETTLE_MS));
+        assert_eq!(announcer.text().trim_end(), "Camera framing reset");
+        assert_ne!(announcer.text(), before);
+    }
+
+    #[test]
+    fn a_notice_that_a_repeated_sentence_already_holds_is_not_said_again() {
+        let mut announcer = Announcer::default();
+        announcer.say("Wrong link");
+        announcer.say("Wrong link");
+        assert!(!announcer.watch("prompter", "Wrong link"));
+        assert_eq!(announcer.text().trim_end(), "Wrong link");
     }
 
     #[test]
