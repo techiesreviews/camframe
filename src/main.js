@@ -34,6 +34,7 @@ import {
 import { createPrompterLink } from './prompter-link.js'
 import { createPrompterControl } from './prompter-control.js'
 import { createPreferencesStore } from './preferences-store.js'
+import { createSingleInstance } from './single-instance.js'
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
 const integrationUserDataDirectory = process.env.CAMFRAME_E2E_USER_DATA_DIR
@@ -44,6 +45,9 @@ if (!app.isPackaged && process.env.CAMFRAME_E2E === '1' && isAbsolute(integratio
   }
   app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
 }
+// After the userData folder is set: the lock belongs to that folder, so a test copy never meets a real one.
+const singleInstance = createSingleInstance({ app, showRunning: showControls })
+
 let preferencesStore
 const openPreferencesStore = () => preferencesStore ??= createPreferencesStore(join(app.getPath('userData'), 'preferences.json'))
 
@@ -407,6 +411,7 @@ function registerIpc() {
 }
 
 app.whenReady().then(() => {
+  if (!singleInstance.first) return
   app.dock?.hide()
   loadSettings()
   registerIpc()
@@ -464,9 +469,11 @@ app.whenReady().then(() => {
   for (let index = 0; index < SCENE_LIMIT; index += 1) {
     globalShortcut.register(`CommandOrControl+Shift+${index + 1}`, () => sceneSession.applySceneAt(index))
   }
+  singleInstance.ready()
 })
 
-app.on('before-quit', () => {
+// A second copy has nothing to save: it would write the defaults over the real Preferences.
+if (singleInstance.first) app.on('before-quit', () => {
   app.isQuitting = true
   prompterLink?.close()
   overlayGeometry?.stopDrag()

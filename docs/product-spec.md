@@ -13,6 +13,7 @@ This specification describes the current working tree based on git commit `fe8e6
 The Overlay is the primary and only reachable application surface. It is a frameless, transparent, fixed-size native window that:
 
 - starts visible and always on top on every launch, regardless of the previous session's visibility/topmost values;
+- runs once: starting CamFrame again shows the running camera, also when it was hidden, and starts no second one (ADR 0050);
 - is hidden from the taskbar and, on macOS, from the Dock;
 - contains one visible camera video, an optional second video using the same stream for Progressive blur, a six-button hover toolbar, four resize handles, Inline settings, versioned onboarding, status text, and temporary Scene notices;
 - normally ignores mouse events while forwarding pointer movement, then becomes interactive while its controls or direct-manipulation modes are active;
