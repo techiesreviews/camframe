@@ -450,7 +450,15 @@ mod tests {
             this.set_overlay_visible(false, window, cx);
             this.set_overlay_visible(true, window, cx);
         });
-        assert_eq!(said(&view, cx), "Camera shown");
+        let first = said(&view, cx);
+        assert_eq!(first, "Camera shown");
+        view.update_in(cx, |this, window, cx| {
+            this.set_overlay_visible(false, window, cx);
+            this.set_overlay_visible(true, window, cx);
+        });
+        let second = said(&view, cx);
+        assert_eq!(second.trim_end(), "Camera shown");
+        assert_ne!(first, second, "a screen reader only speaks a live region that changed");
         view.update_in(cx, |this, window, cx| {
             this.run_link_command("cue", &serde_json::json!({"size":200,"position":"top-left"}), window, cx);
         });
