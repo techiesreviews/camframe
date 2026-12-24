@@ -21,6 +21,8 @@ holds one live region, and a held arrow key gives a new value many times a secon
 - A notice that appears during the guide is said together with the open tip, because it would
   otherwise replace the tip.
 - Showing the Overlay is said. Hiding it is not, because the live region is in the hidden window.
+- The same sentence said twice in a row gets a no-break space at its end, because a screen reader
+  speaks the live region only when it changes.
 
 ## Consequences
 

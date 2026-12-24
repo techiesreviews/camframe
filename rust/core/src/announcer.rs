@@ -6,6 +6,9 @@ use std::collections::HashMap;
 /// A held arrow key is announced once, this long after the last step.
 pub const SETTLE_MS: f64 = 600.0;
 
+/// A no-break space: a plain one could be trimmed on its way to the screen reader.
+const REPEAT_MARK: char = '\u{a0}';
+
 #[derive(Debug, Default)]
 pub struct Announcer {
     text: String,
@@ -19,10 +22,15 @@ impl Announcer {
         &self.text
     }
 
-    /// Says `text` now. It replaces a sentence that still waits.
+    /// Says `text` now. It replaces a sentence that still waits. A screen reader speaks the live
+    /// region only when it changes, so a sentence said twice in a row gets a space it does not read.
     pub fn say(&mut self, text: impl Into<String>) {
         self.pending = None;
-        self.text = text.into();
+        let mut text = text.into();
+        if self.text == text {
+            text.push(REPEAT_MARK);
+        }
+        self.text = text;
     }
 
     /// Says `text` once the steps stop. Each step starts the wait again.
@@ -37,7 +45,7 @@ impl Announcer {
             return false;
         }
         self.watched.insert(source, text.to_string());
-        if text.is_empty() || self.text == text {
+        if text.is_empty() || self.text.trim_end_matches(REPEAT_MARK) == text {
             return false;
         }
         self.say(text);
@@ -84,6 +92,18 @@ mod tests {
         announcer.say("Full screen on");
         assert!(!announcer.tick(5000.0));
         assert_eq!(announcer.text(), "Full screen on");
+    }
+
+    #[test]
+    fn the_same_sentence_said_again_changes_the_live_region_every_time() {
+        let mut announcer = Announcer::default();
+        let mut before = String::new();
+        for _ in 0..3 {
+            announcer.say("Camera shown");
+            assert_eq!(announcer.text().trim_end(), "Camera shown");
+            assert_ne!(announcer.text(), before);
+            before = announcer.text().to_owned();
+        }
     }
 
     #[test]
