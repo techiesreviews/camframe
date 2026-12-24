@@ -38,6 +38,7 @@ global shortcuts / tray
 | `src/prompter-link.js` | The opt-in Prompter link: the `127.0.0.1:47833` HTTP server's lifecycle and state, origin/host/body checks, cue parsing, what a cue means (`cueAction`), and the status, which formats the Scene library's answers (`linkStatusBody`, `sceneDetail`, `lookOf`) | Main, `src/prompter-control.js` (`cueAction`, `linkStatusBody`, `sceneDetail`); injected `createServer` |
 | `src/prompter-control.js` | What a checked Prompter link request does: cues (`cueAction` then geometry), layout Scene saves, the small size, and the status `view` (ADR 0035) | Main; injected geometry, Scene state and commit |
 | `src/prompter-link-view.js` | What the Overlay shows for the Prompter link (on, off/starting/on/error, status text, button title) from `prompterLink` and `prompterLinkStatus`; the toolbar button and its hidden description render it | Overlay, tests |
+| `src/single-instance.js` | One CamFrame at a time (ADR 0050): the lock, the running copy that shows itself, and the second copy that ends without saving. |
 | `src/preferences-store.js` | The Preferences file on disk: one-step saves (temporary file, flush, rename), the last good copy, which text to load (ADR 0039), refusing saves over an unreadable primary (ADR 0044), and the retained load outcome (ADR 0045) | Main; injected `fs` and platform |
 | `src/settings.js` | Preferences schema, sanitization, loading/migration (`preferencesFromDocument`), Scene snapshots, camera/window dimensions | Main, Scene library, geometry, Overlay, tests |
 | `src/overlay.js` | DOM rendering and event wiring for the Overlay, Inline settings and the onboarding view; mounts the Scenes tab; in the browser QA preview, a bridge fake that runs the real Scene library | `overlay.html` |
@@ -80,6 +81,8 @@ The active Scene (`activeSceneId` in the Scene session, `activePresetId` on the 
 - Live reduced-motion, forced-colors, and increased-contrast media queries reflected as Overlay data attributes.
 
 ## Startup sequence
+
+Before these steps, `single-instance.js` asks for the single-instance lock (ADR 0050). A copy that does not get it ends at once with `app.exit()` and does none of them; the running copy then does what **Open controls** does.
 
 1. Electron becomes ready and hides the macOS Dock icon when available.
 2. Main reads `preferences.json` through the Preferences store (the last good copy when the file is broken, ADR 0039) and passes its text to `preferencesFromDocument()`, which applies the legacy migrations, sanitizes, then forces startup visibility and topmost to `true`.
