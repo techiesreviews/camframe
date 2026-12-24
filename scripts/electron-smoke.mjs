@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { watch } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { createServer, request as httpRequest } from 'node:http'
@@ -171,6 +172,8 @@ test('real Electron: starting CamFrame again shows the running one and leaves it
   const userDataDirectory = await mkdtemp(join(tmpdir(), 'camframe-electron-smoke-'))
   const file = join(userDataDirectory, 'preferences.json')
   let application
+  let second
+  let watcher
 
   try {
     await writeFile(file, JSON.stringify({ schemaVersion: 14, completedOnboardingVersion: 1, size: 333, presets: [] }))
@@ -188,7 +191,10 @@ test('real Electron: starting CamFrame again shows the running one and leaves it
 
     const environment = { ...process.env, CAMFRAME_E2E: '1', CAMFRAME_E2E_USER_DATA_DIR: userDataDirectory }
     delete environment.ELECTRON_RUN_AS_NODE
-    const second = spawn(electronExecutable, ['.'], { cwd: projectRoot, env: environment, stdio: 'ignore' })
+    // Every save names its temporary file by process, so a save by the second copy shows here.
+    const touched = new Set()
+    watcher = watch(userDataDirectory, (_, name) => touched.add(name))
+    second = spawn(electronExecutable, ['.'], { cwd: projectRoot, env: environment, stdio: 'ignore' })
     const [code] = await once(second, 'exit', { signal: AbortSignal.timeout(20_000) })
     assert.equal(code, 0)
 
@@ -202,7 +208,12 @@ test('real Electron: starting CamFrame again shows the running one and leaves it
     }
     assert.equal(saved.size, 333)
     assert.equal(saved.overlayVisible, true)
+    const saves = [...touched].filter((name) => name?.startsWith('preferences.json.'))
+    assert.ok(saves.length > 0, 'the running copy saves that its camera shows')
+    assert.deepEqual(saves.filter((name) => name.includes(`.${second.pid}-`)), [], 'the second copy saves nothing')
   } finally {
+    watcher?.close()
+    if (second && second.exitCode === null) second.kill()
     await application?.close()
     const expectedPrefix = `${resolve(tmpdir())}${sep}`
     if (resolve(userDataDirectory).startsWith(expectedPrefix)) {

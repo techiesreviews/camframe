@@ -17,9 +17,12 @@ who starts CamFrame a second time usually wants the camera they cannot find, not
   the installed and the portable CamFrame share it, and a test copy with its own folder does not.
 - Starting CamFrame again does what **Open controls** does: the running camera shows, also when it was
   hidden. The new copy ends by itself.
+- On a Mac, Finder, Launchpad, Spotlight and the Dock start no second copy. macOS sends the running
+  one `activate`, and CamFrame then shows the camera the same way. The `activate` of the first launch
+  comes before the window is ready and is ignored.
 - A start that comes before the first copy has its window is kept, and handled once it has.
 - The second copy ends with `app.exit()`, and it registers no quit save. It has loaded no
-  Preferences, so a normal quit would save the defaults over the real ones.
+  Preferences, so a normal quit once Electron is ready would save the defaults over the real ones.
 
 ## Consequences
 
