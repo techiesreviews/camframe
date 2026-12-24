@@ -181,7 +181,7 @@ test('real Electron: starting CamFrame again shows the running one and leaves it
     await page.evaluate(() => window.camFrame.updateState({ overlayVisible: false }))
     const until = async (wanted) => {
       const deadline = Date.now() + 5000
-      while (await visible() !== wanted && Date.now() < deadline) await page.waitForTimeout(50)
+      while (await visible() !== wanted && Date.now() < deadline) await page.waitForTimeout(50) // the main process holds this state; no page event tells it
       assert.equal(await visible(), wanted)
     }
     await until(false)
@@ -193,8 +193,13 @@ test('real Electron: starting CamFrame again shows the running one and leaves it
     assert.equal(code, 0)
 
     await until(true)
-    await page.waitForTimeout(500)
-    const saved = JSON.parse(await readFile(file, 'utf8'))
+    const readSaved = async () => JSON.parse(await readFile(file, 'utf8'))
+    const savedBy = Date.now() + 5000
+    let saved = await readSaved()
+    while (saved.overlayVisible !== true && Date.now() < savedBy) {
+      await page.waitForTimeout(50) // the save is a file on disk; no page event tells it
+      saved = await readSaved()
+    }
     assert.equal(saved.size, 333)
     assert.equal(saved.overlayVisible, true)
   } finally {
