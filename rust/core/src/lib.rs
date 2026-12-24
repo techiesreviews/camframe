@@ -12,4 +12,5 @@ pub mod keyboard;
 pub mod prompter;
 pub mod scenes;
 pub mod settings;
+pub mod single_start;
 pub mod store;

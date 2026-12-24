@@ -67,6 +67,8 @@ pub struct LaunchConfig {
     pub launch_instant: Instant,
     pub settings_dir: Option<PathBuf>,
     pub settings_panel: Option<String>,
+    /// A message each time CamFrame is started again while it runs (ADR 0050).
+    pub starts: async_channel::Receiver<()>,
 }
 
 /// The toolbar icons: Phosphor (regular), the same set 0.9.0 uses, as SVG files in the binary.
@@ -342,6 +344,19 @@ impl BubbleOverlay {
                 };
                 let wait = if resizing { POINTER_POLL_RESIZING } else { POINTER_POLL };
                 cx.background_executor().timer(wait).await;
+            }
+        })
+        .detach();
+
+        let starts = config.starts.clone();
+        cx.spawn_in(window, async move |entity, cx| {
+            while starts.recv().await.is_ok() {
+                if entity
+                    .update_in(cx, |this, window, cx| this.run_tray_command(TrayCommand::Controls, window, cx))
+                    .is_err()
+                {
+                    break;
+                }
             }
         })
         .detach();

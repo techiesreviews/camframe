@@ -296,6 +296,7 @@ mod tests {
                 launch_instant: Instant::now(),
                 settings_dir: Some(dir.clone()),
                 settings_panel: None,
+                starts: async_channel::unbounded().1,
             };
             let (prefs, settings) = Prefs::open(config.settings_dir.clone());
             BubbleOverlay::new(config, prefs, settings, window, cx)
