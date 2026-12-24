@@ -14,6 +14,9 @@ its first start. CamFrame 0.9.0 stays the main download.
 - CamFrame gives screen readers a short message when the camera, the Scene, the position or the size
   changes. Nobody has tried this with a real screen reader yet.
 
+Known issue: at the highest quality (2160p) or in Full screen, the picture can still be a few frames
+behind the sound, more on a slower computer.
+
 Close CamFrame Rust 0.1.1 before you start this version. The old version does not know the new rule
 and can still run beside it.
 
