@@ -36,10 +36,22 @@ test('a start before the window exists shows it once, when it does', () => {
   assert.equal(shown, 1)
 })
 
+test('on a Mac, opening the running CamFrame shows it; the activate of the first launch does not', () => {
+  const app = fakeApp({ lock: true })
+  let shown = 0
+  const instance = createSingleInstance({ app, showRunning: () => { shown += 1 } })
+  app.emit('activate')
+  instance.ready()
+  assert.equal(shown, 0)
+  app.emit('activate')
+  assert.equal(shown, 1)
+})
+
 test('a second copy ends without the quit that saves Preferences, and never shows itself', () => {
   const app = fakeApp({ lock: false })
   const instance = createSingleInstance({ app, showRunning: () => assert.fail('the second copy must not show') })
   assert.equal(instance.first, false)
   assert.deepEqual(app.calls, ['exit 0'])
   assert.equal(app.listenerCount('second-instance'), 0)
+  assert.equal(app.listenerCount('activate'), 0)
 })
