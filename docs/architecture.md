@@ -82,7 +82,7 @@ The active Scene (`activeSceneId` in the Scene session, `activePresetId` on the 
 
 ## Startup sequence
 
-Before these steps, `single-instance.js` asks for the single-instance lock (ADR 0050). A copy that does not get it ends at once with `app.exit()` and does none of them; the running copy then does what **Open controls** does.
+Before these steps, `single-instance.js` asks for the single-instance lock (ADR 0050). A copy that does not get it ends at once with `app.exit()` and does none of them; the running copy then does what **Open controls** does. CamFrame Rust follows the same rule in `rust/core/src/single_start.rs`, before it opens Preferences.
 
 1. Electron becomes ready and hides the macOS Dock icon when available.
 2. Main reads `preferences.json` through the Preferences store (the last good copy when the file is broken, ADR 0039) and passes its text to `preferencesFromDocument()`, which applies the legacy migrations, sanitizes, then forces startup visibility and topmost to `true`.

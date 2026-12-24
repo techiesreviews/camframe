@@ -430,6 +430,20 @@ try {
     if ($prefsText -notmatch '"shape": "rounded"') { $failures += "Preferences did not save the last shape" }
     if ($prefsText -match '"position": \{') { $failures += "Preferences saved a place although --position pinned it" }
 
+    # One CamFrame at a time (ADR 0050): started again while the camera is hidden, the running copy
+    # shows it and the new one ends.
+    [System.Windows.Forms.SendKeys]::SendWait('^+h')
+    for ($i = 0; $i -lt 60 -and [Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 50 }
+    if ([Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -ne [IntPtr]::Zero) { $failures += 'Ctrl+Shift+H did not hide the camera' }
+    $secondProc = Start-Process -FilePath $ExePath -ArgumentList @('--demo-pattern', '--settings-dir', $settingsDir) -PassThru
+    [void]$secondProc.Handle # without this PowerShell loses the exit code
+    if (-not $secondProc.WaitForExit(6000)) {
+        $failures += 'A second CamFrame kept running beside the first'
+        Stop-Process -Id $secondProc.Id -Force -ErrorAction SilentlyContinue
+    } elseif ($secondProc.ExitCode -ne 0) { $failures += "The second CamFrame ended with code $($secondProc.ExitCode)" }
+    for ($i = 0; $i -lt 60 -and [Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 50 }
+    if ([Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -eq [IntPtr]::Zero) { $failures += 'Starting CamFrame again did not show the hidden camera' }
+
     # Stop Rust process
     if (-not $rustProc.HasExited) {
         Stop-Process -Id $rustProc.Id -Force -ErrorAction SilentlyContinue

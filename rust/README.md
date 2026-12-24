@@ -32,6 +32,8 @@ feature to match CamFrame 0.9.0 (TOOLS-393); this file lists what works so far.
   `--demo-pattern`.
 - The tray (menu bar on macOS): controls, Help & onboarding, Show camera, Scenes with the active
   Scene marked, and Quit. Windows double-click opens the controls.
+- One CamFrame at a time (ADR 0050): starting it again shows the running camera, also when it was
+  hidden, and the new copy ends. A copy with its own `--settings-dir` runs beside it.
 
 Part 2 adds inline Camera and Style controls: camera selection with a default fallback and device
 rescans, 480p through 2160p quality requests, Mirror, Always on top, the frame width, Glow with
