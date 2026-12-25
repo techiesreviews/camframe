@@ -9,7 +9,7 @@
 
 ## What changed
 
-1. A camera that drops out no longer leaves its last picture on screen. The camera message shows at once, and the same camera is opened again when it returns.
+1. A camera that drops out no longer leaves its last picture on screen. A message says at once that the camera was disconnected, and the same camera is opened again when it returns.
 2. A camera that is busy at the start is tried again every second until the other app lets go.
 3. An older start that ends late no longer clears the message of a newer one.
 4. Once a lost camera is gone from the camera list, no camera shows as chosen, so the only other one can be picked.
@@ -20,14 +20,14 @@
 | --- | --- | --- | --- |
 | `npm ci` | Pass | | |
 | `scripts/agents/kit doctor` | Pass | 12/12 checks | |
-| `scripts/agents/kit unit --affected` | Pass | 49/49, 1 file | |
-| `scripts/agents/kit unit` | Pass | 571 tests, 569 passed, 2 skipped | |
+| `scripts/agents/kit unit --affected` | Pass | 52/52, 1 file | |
+| `scripts/agents/kit unit` | Pass | 574 tests, 572 passed, 2 skipped | |
 | `npm run test:electron` | Pass | 11 of 11 | Run in groups by test name |
 | `scripts/agents/kit shots` | Pass | 25 screenshots | |
 | Syntax checks | Pass | the changed scripts | |
 | `git diff --check` | Pass | | |
 
-Of the 17 new tests in `test/camera-session.test.js`, the first 12 were written before the change and 11 of them failed then. The other one, an old camera that reports its end late, guards the new listener. Two came with the first review. The last three (a default camera whose video does not play, a stream without a live picture, and blur turned on while the running camera is named) failed before their fixes. The new Electron smoke ends Chromium's video capture process, which ends the synthetic camera's track: it timed out on the old code and passes now. Its check that another camera can be picked failed before the camera list was changed.
+Of the 20 new tests in `test/camera-session.test.js`, the first 12 were written before the change and 11 of them failed then. The other one, an old camera that reports its end late, guards the new listener. Two came with the first review. Three more (a default camera whose video does not play, a stream without a live picture, and blur turned on while the running camera is named) failed before their fixes. The last three cover the message for a lost camera; the third, a lost camera that needs the slower frame rate, passed from the start and guards the single request. The new Electron smoke ends Chromium's video capture process, which ends the synthetic camera's track: it timed out on the old code and passes now. Its check that another camera can be picked failed before the camera list was changed.
 
 ## Build and artifact checks
 

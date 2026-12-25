@@ -686,13 +686,16 @@ test('only the newest device scan is reported', async () => {
 
 const requestedCamera = (constraints) => constraints.video.deviceId?.exact
 const FAILED_MESSAGE = 'CamFrame could not start this camera.'
+const LOST_MESSAGE = 'Your camera was disconnected. CamFrame will show it again when it is back.'
+// What Chromium answers when the exact camera asked for is not connected.
+const notConnected = () => Object.assign(namedError('OverconstrainedError'), { constraint: 'deviceId' })
 const IN_USE_MESSAGE = 'This camera is already in use by another app.'
 
 test('a camera that drops out leaves no frozen picture, shows a message and comes back by itself', async () => {
   let plugged = true
   const { session, requests, events, video, effectVideo, timers } = harness({
     respond: (constraints) => {
-      if (!plugged) throw namedError('OverconstrainedError')
+      if (!plugged) throw notConnected()
       return fakeStream('cam-link')
     },
   })
@@ -703,12 +706,16 @@ test('a camera that drops out leaves no frozen picture, shows a message and come
 
   assert.equal(video.srcObject, null)
   assert.equal(effectVideo.srcObject, null)
-  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  assert.equal(events.status.at(-1), LOST_MESSAGE)
 
   // Still gone: it keeps waiting once a second, and says nothing new to a screen reader.
+  // Each try asks for the camera once.
   const said = events.status.length
+  const asked = requests.length
   await timers.tick()
+  assert.equal(requests.length, asked + 1)
   await timers.tick()
+  assert.equal(requests.length, asked + 2)
   assert.equal(events.status.length, said)
   assert.equal(events.missing, 0)
 
@@ -746,6 +753,7 @@ test('a default camera that drops out is waited for by its own id, never replace
   await session.update(camera('capture-card'))
   assert.equal(events.missing, 0)
   assert.equal(video.srcObject, null)
+  assert.deepEqual(events.status.slice(2), [LOST_MESSAGE])
 
   plugged = true
   await timers.tick()
@@ -753,10 +761,69 @@ test('a default camera that drops out is waited for by its own id, never replace
 
   // Back on "Default camera", a second drop-out is handled like the first.
   video.srcObject.track.dropOut()
-  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  assert.equal(events.status.at(-1), LOST_MESSAGE)
   await timers.tick()
   assert.equal(requestedCamera(requests.at(-1)), 'capture-card')
   assert.equal(events.status.at(-1), undefined)
+})
+
+test('a lost camera keeps its message until another one is true', async () => {
+  let failure
+  const { session, events, video, timers } = harness({
+    respond: (constraints) => {
+      if (failure && requestedCamera(constraints) === 'cam') throw namedError(failure)
+      return fakeStream(requestedCamera(constraints))
+    },
+  })
+  const messageAfter = async (name) => {
+    failure = name
+    await timers.tick()
+    return events.status.at(-1)
+  }
+  await session.update(camera('cam'))
+  video.srcObject.track.dropOut()
+  assert.equal(await messageAfter('NotFoundError'), LOST_MESSAGE)
+  assert.equal(await messageAfter('AbortError'), LOST_MESSAGE)
+  assert.equal(await messageAfter('NotReadableError'), IN_USE_MESSAGE)
+  assert.equal(await messageAfter('NotFoundError'), LOST_MESSAGE)
+  assert.match(await messageAfter('NotAllowedError'), /Camera access is blocked/)
+
+  // Another camera is chosen: the old loss says nothing about it, nor about a later start.
+  await session.update(camera('other'))
+  assert.equal(events.status.at(-1), undefined)
+  failure = 'AbortError'
+  await session.update(camera('cam'))
+  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+})
+
+test('a camera that is back but does not play yet still counts as lost', async () => {
+  const { session, events, video, timers } = harness()
+  await session.update(camera('cam'))
+  const { play } = video
+  video.srcObject.track.dropOut()
+  video.play = async () => {
+    throw namedError('AbortError')
+  }
+  await timers.tick()
+  assert.equal(events.status.at(-1), LOST_MESSAGE)
+  video.play = play
+  await timers.tick()
+  assert.equal(events.status.at(-1), undefined)
+})
+
+test('a lost camera that needs the slower frame rate still comes back', async () => {
+  const { session, requests, video, timers } = harness({
+    respond: (constraints) => {
+      if (constraints.video.frameRate) throw Object.assign(namedError('OverconstrainedError'), { constraint: 'frameRate' })
+      return fakeStream('cam')
+    },
+  })
+  await session.update(camera('cam'))
+  video.srcObject.track.dropOut()
+  await timers.tick()
+
+  assert.equal(video.srcObject.track.deviceId, 'cam')
+  assert.equal(requests.length, 4)
 })
 
 test('a camera that drops out while it starts is waited for and never shown', async () => {
@@ -885,7 +952,7 @@ test('a camera that drops out before its video plays keeps its message', async (
   playing.resolve()
   await starting
 
-  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  assert.equal(events.status.at(-1), LOST_MESSAGE)
   assert.equal(events.devices.length, 0)
   assert.equal(timers.waiting(), 1)
 })
