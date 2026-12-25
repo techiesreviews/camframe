@@ -118,7 +118,7 @@ impl TextField {
             high_contrast: false,
             label,
             kind,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             selection: 0..end,
             marked: None,
             line: None,
@@ -279,7 +279,6 @@ impl Render for TextField {
             .aria_label(self.label)
             .aria_value(self.text.clone())
             .track_focus(&self.focus)
-            .tab_index(0)
             .border_1()
             .border_color(rgb(if self.high_contrast { 0xffffff } else { 0x343438 }))
             .rounded(px(7.0))
@@ -294,7 +293,7 @@ impl Render for TextField {
             .flex()
             .items_center()
             .overflow_hidden()
-            .focus(|s| s.border_color(rgb(0xffffff)))
+            .focus(|s| s.border_color(rgb(crate::overlay::keyboard_control::FOCUS_COLOR)))
             .cursor_text()
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key))

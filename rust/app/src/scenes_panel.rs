@@ -1,6 +1,9 @@
 //! Scenes UI, dialogs and the window adapter around the portable Scene library.
 use super::*;
-use camframe_core::{scenes, settings::SceneView};
+use camframe_core::{
+    scenes,
+    settings::{SCENE_LIMIT, SceneView},
+};
 use settings_panel::Control;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +89,7 @@ impl BubbleOverlay {
         self.sync_color_input(cx);
         self.camera_notice.clear();
         self.active_scene_id = scene.id;
-        self.announcement = scene.name;
+        self.announcer.say(scene.name);
         self.scene_edits.clear_change();
         let bounds = geometry::window_size(self.settings.shape, self.size())
             .at(self.settings.position.unwrap_or(compact.origin()));
@@ -115,6 +118,7 @@ impl BubbleOverlay {
                 self.scene_status.clear();
                 self.scene_save_open = false;
                 self.scene_rename = None;
+                self.focus_for("save-scene", cx).focus(window, cx);
                 if !renaming {
                     self.scene_edits.clear_change();
                     self.scene_edits.clear_delete();
@@ -221,7 +225,7 @@ impl BubbleOverlay {
                 self.save_now();
             }
             SceneAction::SaveOpen => {
-                if self.settings.presets.len() < 6 {
+                if self.settings.presets.len() < SCENE_LIMIT {
                     self.scene_save_open = true;
                     self.scene_status.clear();
                     self.scene_status_action = None;
@@ -233,6 +237,7 @@ impl BubbleOverlay {
                 self.scene_save_open = false;
                 self.scene_rename = None;
                 self.scene_status.clear();
+                self.focus_for("save-scene", cx).focus(window, cx);
             }
             SceneAction::Import => self.import_scene_file(window, cx),
             SceneAction::Export => self.export_scene_file(window, cx),
@@ -282,7 +287,7 @@ impl BubbleOverlay {
                         this.scene_status_ok = false;
                     }
                 }
-                this.announcement = this.scene_status.clone();
+                this.announcer.say(this.scene_status.clone());
                 this.scene_status_action = Some("Import");
                 this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
                 cx.notify();
@@ -308,7 +313,7 @@ impl BubbleOverlay {
                     Ok(()) => format!("Exported {exported_count}"),
                     Err(error) => format!("Export failed: {error}"),
                 };
-                this.announcement = this.scene_status.clone();
+                this.announcer.say(this.scene_status.clone());
                 this.scene_status_action = Some("Export");
                 this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
                 cx.notify();
@@ -337,7 +342,7 @@ impl BubbleOverlay {
             .p(px(0.0))
             .justify_center()
             .bg(transparent_black())
-            .focus(|s| s.opacity(1.0).border_color(rgb(0xfb923c)))
+            .focus(|s| s.opacity(1.0).border_color(rgb(keyboard_control::FOCUS_COLOR)))
             .child(svg().path(icon).size(px(14.0)).text_color(rgb(0xa1a1aa)))
     }
     pub(super) fn render_scenes(&self, window: &Window, available: f32, cx: &mut Context<Self>) -> gpui::Div {
@@ -348,7 +353,7 @@ impl BubbleOverlay {
         let row_width = if grid { (available - 6.0) / 2.0 } else { available };
         let removal = self.scene_edits.removal_preview(now);
         for slot in 0..self.settings.presets.len() + usize::from(removal.is_some()) {
-            if let Some((scene, index, remaining)) = removal
+            if let Some((scene, index, share)) = removal
                 && slot == index
             {
                 list = list.child(
@@ -387,7 +392,7 @@ impl BubbleOverlay {
                                     .bottom_0()
                                     .left_0()
                                     .h(px(2.0))
-                                    .w(gpui::relative(remaining as f32 / 6000.0))
+                                    .w(gpui::relative(share))
                                     .bg(rgb(0xa1a1aa)),
                             )
                         }),
@@ -398,8 +403,8 @@ impl BubbleOverlay {
             let scene = &self.settings.presets[i];
             let active = scene.id == self.active_scene_id;
             let focused = self.scene_focus[i].contains_focused(window, cx);
-            let undo = self.scene_edits.change_remaining(&scene.id, now);
-            let saved_flash = undo.is_some_and(|remaining| remaining > 8200);
+            let undo = self.scene_edits.change_share(&scene.id, now);
+            let saved_flash = self.scene_edits.just_saved(&scene.id, now);
             let scene_id = scene.id.clone();
             let current = geometry::window_size(self.settings.shape, self.size())
                 .at(self.settings.position.unwrap_or(primary.origin()));
@@ -484,8 +489,8 @@ impl BubbleOverlay {
                 .w(px(row_width))
                 .min_w_0()
                 .overflow_hidden()
+                .child(self.reveal_on_focus(&self.scene_focus[i]))
                 .track_focus(&self.scene_focus[i])
-                .tab_index(0)
                 .role(gpui::Role::Button)
                 .aria_label(scene.name.clone())
                 .aria_selected(active)
@@ -505,7 +510,7 @@ impl BubbleOverlay {
                 } else {
                     transparent_black()
                 })
-                .focus(|s| s.border_color(rgb(0xfb923c)))
+                .focus(|s| s.border_color(rgb(keyboard_control::FOCUS_COLOR)))
                 .hover(|s| s.bg(rgb(0x1c1c1f)))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -704,7 +709,7 @@ impl BubbleOverlay {
                         );
                 }
             }
-            if let Some(remaining) = undo {
+            if let Some(share) = undo {
                 row = row
                     .child(
                         self.scene_icon(
@@ -721,13 +726,7 @@ impl BubbleOverlay {
                     )
                     .when(!cx.reduce_motion(), |row| {
                         row.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .left_0()
-                                .h(px(2.0))
-                                .w(gpui::relative(remaining as f32 / 10000.0))
-                                .bg(rgb(0xa1a1aa)),
+                            div().absolute().bottom_0().left_0().h(px(2.0)).w(gpui::relative(share)).bg(rgb(0xa1a1aa)),
                         )
                     });
             }
@@ -744,7 +743,13 @@ impl BubbleOverlay {
                     .p(px(6.0))
                     .rounded(px(8.0))
                     .bg(rgb(0x27272a))
-                    .child(div().flex_1().min_w_0().child(self.scene_input.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.reveal_on_focus(&self.scene_input.focus_handle(cx)))
+                            .child(self.scene_input.clone()),
+                    )
                     .child(
                         self.control(
                             "save-scene".into(),
@@ -761,7 +766,7 @@ impl BubbleOverlay {
                 list = list.child(div().text_color(rgb(0xf97316)).child(self.scene_status.clone()));
             }
         } else {
-            let full = self.settings.presets.len() >= 6;
+            let full = self.settings.presets.len() >= SCENE_LIMIT;
             let mut add = self
                 .control("save-scene".into(), String::new(), false, Control::Scene(SceneAction::SaveOpen), cx)
                 .w(px(if grid { row_width } else { available }))
@@ -772,7 +777,12 @@ impl BubbleOverlay {
                 .border_1()
                 .border_dashed()
                 .border_color(rgb(0x343438))
-                .when(full, |button| button.opacity(0.5).tab_index(-1).cursor(CursorStyle::Arrow));
+                .when(full, |button| {
+                    button
+                        .opacity(0.5)
+                        .track_focus(&self.focus_for("save-scene", cx).tab_stop(false))
+                        .cursor(CursorStyle::Arrow)
+                });
             if grid {
                 let live_bounds = self.presentation.compact.unwrap_or_else(|| self.guide_base_bounds(window));
                 let area = scenes::work_area_at(live_bounds.origin(), &areas, primary);

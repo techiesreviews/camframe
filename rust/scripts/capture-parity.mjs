@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { _electron as electron } from 'playwright-core'
 import electronExecutable from 'electron'
+import { openFullscreen, openSettings } from './overlay-clicks.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const out = resolve(process.argv[2] ?? '.scratch/parity')
@@ -59,13 +60,11 @@ async function captureBaseline() {
       await page.waitForFunction(() => document.querySelector('#camera').readyState >= 2)
       await page.locator('#camera-surface').hover({ force: true })
       if (tab) {
-        await page.locator('#controls-button').click({ force: true })
-        await page.locator(`[data-settings-tab="${tab}"]`).click()
+        const tabButton = page.locator(`[data-settings-tab="${tab}"]`)
+        await openSettings(page, tabButton)
+        await tabButton.click()
       }
-      if (name === 'fullscreen') {
-        await page.locator('#fullscreen-button').click({ force: true })
-        await page.waitForFunction(() => document.querySelector('#overlay').dataset.fullscreen === 'true')
-      }
+      if (name === 'fullscreen') await openFullscreen(page)
       if (name === 'bubble' || name === 'fullscreen') await page.mouse.move(0, 0)
       await page.waitForTimeout(650)
       const base64 = await app.evaluate(async ({ BrowserWindow }) => {

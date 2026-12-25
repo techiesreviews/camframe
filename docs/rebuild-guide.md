@@ -9,7 +9,7 @@ This guide is for reconstructing the current source behavior based on v0.4.3 plu
 - Node used by the 2026-08-28 audit: `v24.15.0`
 - npm used: `11.14.1`
 - Node and npm that rewrote the lockfile for the 2026-11-16 toolchain bump: `v24.22.2`, `11.19.1`
-- Exactly pinned top-level tools: Electron `44.11.3`, Electron Builder `26.18.1`, Playwright Core `1.63.0`, Vite `8.3.8` (ADR 0027, 2026-11-16 update)
+- Exactly pinned top-level tools: Electron `44.11.3`, Electron Builder `26.18.1`, Playwright Core `1.63.0`, Vite `8.3.8`, Electron ASAR `3.4.1` (ADR 0027, 2026-11-16 and 2026-12-20 updates)
 - Runtime code: browser-native JavaScript modules plus one CommonJS preload; no framework and no transpilation step for packaged source.
 
 `package.json` and `package-lock.json` pin the direct release toolchain exactly. Use `npm ci`; treat every Electron, Electron Builder, or Vite upgrade as an explicit verified maintenance change.

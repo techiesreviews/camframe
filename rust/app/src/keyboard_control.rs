@@ -1,0 +1,534 @@
+//! Keyboard control of the Overlay: Tab, the geometry keys, Escape, where focus goes when a panel
+//! opens or closes, and the sentences the live region says.
+use camframe_core::keyboard::{GeometryAction, KeyboardMode, Layer, OpenLayers, geometry_action};
+use gpui::{KeyDownEvent, StyleRefinement, Styled, canvas};
+
+use super::*;
+
+/// The colour that marks the control with focus.
+pub(crate) const FOCUS_COLOR: u32 = 0xfb923c;
+
+/// A ring for controls that have no border to colour.
+pub(super) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
+    let mut ring = gpui::BoxShadow::new(px(0.0), px(0.0), rgb(FOCUS_COLOR).into());
+    ring.spread_radius = px(2.0);
+    style.shadow(vec![ring])
+}
+
+impl BubbleOverlay {
+    /// The focus handle of the control with this id, a stop on the Tab walk. GPUI reads that from
+    /// the handle: `.tab_index` does nothing on an element that tracks its own. It outlives the
+    /// control, so focus can return to a button that was hidden in between.
+    pub(super) fn focus_for(&self, id: &str, cx: &App) -> FocusHandle {
+        self.focus_handles.borrow_mut().entry(id.to_owned()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
+    }
+
+    /// Whether the keyboard is on a control of the toolbar or a panel. The toolbar then stays
+    /// visible without the pointer.
+    pub(super) fn keyboard_in_chrome(&self, window: &Window, cx: &App) -> bool {
+        window.is_window_active()
+            && window.last_input_was_keyboard()
+            && window.focused(cx).is_some_and(|focused| focused != self.focus)
+    }
+
+    /// Takes the keys back when the focused control leaves the screen. Without focus the Overlay
+    /// would no longer hear Escape.
+    pub(super) fn recover_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.guide_step.is_some() {
+            self.focus_for("next-guide", cx).focus(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
+    }
+
+    /// Tab, Escape and the geometry keys. Controls that use a key themselves stop it before here.
+    pub(super) fn handle_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        if key == "escape" {
+            self.close_innermost(window, cx);
+            return;
+        }
+        if modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        if key == "tab" {
+            cx.stop_propagation();
+            self.move_focus(modifiers.shift, window, cx);
+            return;
+        }
+        let busy = self.settings_tab.is_some()
+            || self.guide_step.is_some()
+            || self.resize.is_some()
+            || self.presentation.surface_transition.is_some();
+        if busy {
+            return;
+        }
+        let mode = match (self.framing, self.presentation.fullscreen) {
+            (true, _) => KeyboardMode::Framing,
+            (false, true) => KeyboardMode::FullScreen,
+            (false, false) => KeyboardMode::Compact,
+        };
+        if let Some(action) = geometry_action(key, modifiers.shift, mode) {
+            cx.stop_propagation();
+            self.apply_geometry(action, window, cx);
+        }
+    }
+
+    fn move_focus(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.chrome_visible(window, cx) {
+            // The toolbar is not drawn yet, so it has no tab stops to walk.
+            let id = if back { "controls-button" } else { "close-button" };
+            self.focus_for(id, cx).focus(window, cx);
+        } else if back {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        cx.notify();
+    }
+
+    fn apply_geometry(&mut self, action: GeometryAction, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.now_ms();
+        let message = match action {
+            GeometryAction::Move(x, y) => {
+                let base = self.guide_base_bounds(window);
+                let place = geometry::nudge(base, (x, y), &work_areas(cx).0);
+                platform::set_bounds(window, self.with_guide_bounds(base.at(place)), cx);
+                format!("Position {}, {}", place.x, place.y)
+            }
+            GeometryAction::Resize(change) => {
+                let base = self.guide_base_bounds(window);
+                let (areas, primary) = work_areas(cx);
+                let area = areas.into_iter().find(|area| area.contains(base.center())).unwrap_or(primary);
+                let shape = self.settings.shape;
+                let (size, origin) = geometry::resize_by_key(shape, self.size(), base, change, area);
+                let (width, height) = overlay_dimensions_for(shape, size);
+                let bounds = Rect::new(origin.x, origin.y, i64::from(width), i64::from(height));
+                platform::set_bounds(window, self.with_guide_bounds(bounds), cx);
+                self.last_origin = Some(origin);
+                self.keep_resize(size, origin);
+                self.save_at = Some(now + POSITION_SAVE_DELAY_MS);
+                self.sync_capture_view(window, cx);
+                format!("Size {size}")
+            }
+            GeometryAction::Pan(x, y) => {
+                let next = camframe_core::framing::camera_position_after_drag(
+                    self.settings.camera_position,
+                    (x as f64, y as f64),
+                    self.framing_surface(window),
+                    self.settings.mirror,
+                    self.settings.camera_zoom,
+                );
+                self.patch_settings(serde_json::json!({"cameraPosition":next}), window, cx);
+                format!("Camera position {:.0}, {:.0} percent", next.x, next.y)
+            }
+            GeometryAction::ZoomIn | GeometryAction::ZoomOut => {
+                let direction = if action == GeometryAction::ZoomIn { -1.0 } else { 1.0 };
+                let zoom = camframe_core::framing::camera_zoom_after_wheel(self.settings.camera_zoom, direction);
+                self.patch_settings(serde_json::json!({"cameraZoom":zoom}), window, cx);
+                format!("Zoom {zoom} percent")
+            }
+            GeometryAction::ResetFraming => {
+                let (position, zoom) = camframe_core::framing::centered_framing();
+                self.patch_settings(serde_json::json!({"cameraPosition":position,"cameraZoom":zoom}), window, cx);
+                "Camera framing reset".to_owned()
+            }
+        };
+        self.announcer.say_after_settling(message, now as f64);
+        cx.notify();
+    }
+
+    /// The size of the picture that framing moves.
+    pub(super) fn framing_surface(&self, window: &Window) -> (f64, f64) {
+        if self.presentation.fullscreen {
+            (f64::from(window.bounds().size.width), f64::from(window.bounds().size.height))
+        } else {
+            let (width, height) = dimensions_for(self.settings.shape, self.size());
+            (f64::from(width), f64::from(height))
+        }
+    }
+
+    /// Closes one layer per press and puts focus back on the control that opened it.
+    fn close_innermost(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = OpenLayers {
+            guide: self.guide_step.is_some(),
+            scene_save: self.scene_save_open,
+            scene_rename: self.scene_rename.is_some(),
+            select: self.open_select.is_some(),
+            settings: self.settings_tab.is_some(),
+            framing: self.framing,
+            full_screen: self.presentation.fullscreen,
+        };
+        match open.innermost() {
+            Some(Layer::Guide) => self.finish_guide(window, cx),
+            Some(Layer::SceneSave) => {
+                self.scene_save_open = false;
+                self.focus_for("save-scene", cx).focus(window, cx);
+            }
+            Some(Layer::SceneRename) => {
+                let id = self.scene_rename.take();
+                self.scene_input.update(cx, |input, cx| input.set_text(String::new(), cx));
+                if let Some(index) = self.settings.presets.iter().position(|scene| Some(&scene.id) == id.as_ref()) {
+                    self.scene_focus[index].focus(window, cx);
+                }
+            }
+            Some(Layer::Select) => self.close_select(window, cx),
+            Some(Layer::Settings) => self.toggle_settings(window, cx),
+            Some(Layer::Framing) => self.toggle_framing(window, cx),
+            Some(Layer::FullScreen) => self.set_fullscreen(false, window, cx),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    /// Closes the open list. Focus goes back to its field when it was on one of the options.
+    pub(super) fn close_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.open_select.take() else { return };
+        let option = format!("{key}-option-");
+        let on_option = window.focused(cx).is_some_and(|focused| {
+            self.focus_handles.borrow().iter().any(|(id, handle)| *handle == focused && id.starts_with(&option))
+        });
+        if on_option {
+            self.focus_for(&format!("{key}-select"), cx).focus(window, cx);
+        }
+    }
+
+    /// Says notices that appear without a key press, and steps that have settled.
+    pub(super) fn announce_changes(&mut self, now: u64, cx: &mut Context<Self>) {
+        let camera = match &self.status {
+            CameraStatus::Unavailable(message) => message.as_str(),
+            CameraStatus::Live => "Camera on",
+            CameraStatus::Starting | CameraStatus::DemoPattern => "",
+        };
+        let color = if self.color_error { "Use #RRGGBB." } else { "" };
+        let mut changed = self.announcer.watch("camera", camera);
+        changed |= self.announcer.watch("camera-notice", &self.camera_notice);
+        changed |= self.announcer.watch("prompter", &self.link_message);
+        changed |= self.announcer.watch("scene", &self.scene_status);
+        changed |= self.announcer.watch("color", color);
+        // The live region holds one message. A notice during the guide would replace the tip before
+        // it is read, so the two go together.
+        if changed && let Some(step) = self.guide_step {
+            let notice = self.announcer.text().trim_end_matches('.').to_owned();
+            self.announcer.say(format!("{notice}. {}", guide::tip_message(step)));
+        }
+        changed |= self.announcer.tick(now as f64);
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// An invisible child that scrolls its control into view when the keyboard reaches it.
+    pub(super) fn reveal_on_focus(&self, handle: &FocusHandle) -> impl IntoElement + use<> {
+        let handle = handle.clone();
+        let scroll = self.settings_scroll.clone();
+        let revealed = self.revealed_focus.clone();
+        canvas(
+            move |bounds, window, _| {
+                if !handle.is_focused(window) || !window.last_input_was_keyboard() {
+                    return;
+                }
+                if revealed.borrow().as_ref() == Some(&handle) {
+                    return;
+                }
+                *revealed.borrow_mut() = Some(handle);
+                let view = scroll.bounds();
+                let mut offset = scroll.offset();
+                let shift = scroll_shift(
+                    (bounds.top().into(), bounds.bottom().into()),
+                    (view.top().into(), view.bottom().into()),
+                );
+                if shift != 0.0 {
+                    offset.y += px(shift);
+                    scroll.set_offset(offset);
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+}
+
+/// How far to move the content so `control` (top, bottom) sits inside `view` with some air.
+fn scroll_shift(control: (f32, f32), view: (f32, f32)) -> f32 {
+    const AIR: f32 = 12.0;
+    if control.0 < view.0 + AIR {
+        view.0 + AIR - control.0
+    } else if control.1 > view.1 - AIR {
+        // A control taller than the view shows its top.
+        (view.1 - AIR - control.1).max(view.0 + AIR - control.0)
+    } else {
+        0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
+
+    use super::super::{BubbleOverlay, CameraStatus, LaunchConfig, SettingsTab, guide};
+    use super::scroll_shift;
+    use crate::prefs::Prefs;
+
+    #[test]
+    fn a_focused_control_moves_just_inside_the_panel() {
+        let view = (100.0, 400.0);
+        assert_eq!(scroll_shift((200.0, 230.0), view), 0.0);
+        assert_eq!(scroll_shift((90.0, 120.0), view), 22.0);
+        assert_eq!(scroll_shift((390.0, 420.0), view), -32.0);
+        assert_eq!(scroll_shift((300.0, 900.0), view), -188.0);
+    }
+
+    /// The real Overlay in a test window, with the test picture and the guide closed.
+    fn overlay<'a>(name: &str, cx: &'a mut TestAppContext) -> (Entity<BubbleOverlay>, &'a mut VisualTestContext) {
+        let dir = std::env::temp_dir().join(format!("camframe-keys-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let config = LaunchConfig {
+                demo_pattern: true,
+                position: None,
+                metrics_file: None,
+                launch_instant: Instant::now(),
+                settings_dir: Some(dir.clone()),
+                settings_panel: None,
+                starts: async_channel::unbounded().1,
+            };
+            let (prefs, settings) = Prefs::open(config.settings_dir.clone());
+            BubbleOverlay::new(config, prefs, settings, window, cx)
+        });
+        view.update_in(cx, |this, window, cx| {
+            window.activate_window();
+            if this.guide_step.is_some() {
+                this.finish_guide(window, cx);
+            }
+        });
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    /// The name of the control that has focus; empty when the Overlay itself has it.
+    fn focused(view: &Entity<BubbleOverlay>, cx: &mut VisualTestContext) -> String {
+        view.update_in(cx, |this, window, cx| {
+            let focused = window.focused(cx);
+            let handles = this.focus_handles.borrow();
+            handles.iter().find(|(_, handle)| Some(*handle) == focused.as_ref()).map(|(id, _)| id.clone())
+        })
+        .unwrap_or_default()
+    }
+
+    /// Presses and releases one key. A button acts on the release.
+    fn press(key: &'static str, cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse(key).unwrap() });
+    }
+
+    /// The controls Tab reaches, in order, until it is back at the first.
+    fn walk(key: &'static str, view: &Entity<BubbleOverlay>, cx: &mut VisualTestContext) -> Vec<String> {
+        let mut order: Vec<String> = Vec::new();
+        loop {
+            press(key, cx);
+            let id = focused(view, cx);
+            if order.first() == Some(&id) {
+                return order;
+            }
+            assert!(order.len() < 60, "Tab never came back: {order:?}");
+            order.push(id);
+        }
+    }
+
+    #[gpui::test]
+    fn tab_walks_the_whole_toolbar_both_ways(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("toolbar", cx);
+        let mut order = walk("tab", &view, cx);
+        assert_eq!(
+            order,
+            [
+                "close-button",
+                "fullscreen-button",
+                "shape-button",
+                "position-button",
+                "prompter-button",
+                "controls-button"
+            ]
+        );
+        order.reverse();
+        assert_eq!(walk("shift-tab", &view, cx), order);
+    }
+
+    #[gpui::test]
+    fn settings_take_focus_and_give_it_back(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("settings", cx);
+        press("shift-tab", cx);
+        press("enter", cx);
+        assert!(view.read_with(cx, |this, _| this.settings_tab == Some(SettingsTab::Camera)));
+        assert_eq!(focused(&view, cx), "camera-tab");
+        assert_eq!(walk("tab", &view, cx)[..5], ["style-tab", "scenes-tab", "quality-select", "mirror", "alwaysOnTop"]);
+        press("escape", cx);
+        assert!(view.read_with(cx, |this, _| this.settings_tab.is_none()));
+        assert_eq!(focused(&view, cx), "controls-button");
+    }
+
+    #[gpui::test]
+    fn framing_keys_pan_zoom_and_reset(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("framing", cx);
+        cx.simulate_keystrokes("+");
+        let size = view.read_with(cx, |this, _| this.size());
+        cx.simulate_keystrokes("-");
+        assert_eq!(view.read_with(cx, |this, _| this.size()), size - 10);
+
+        view.update_in(cx, |this, window, cx| this.toggle_framing(window, cx));
+        let start = view.read_with(cx, |this, _| this.settings.clone());
+        cx.simulate_keystrokes("+ + right up");
+        let moved = view.read_with(cx, |this, _| this.settings.clone());
+        assert!(moved.camera_zoom > start.camera_zoom);
+        assert_ne!(moved.camera_position.x, start.camera_position.x);
+        assert_ne!(moved.camera_position.y, start.camera_position.y);
+        assert_eq!(moved.size, size - 10, "framing keys leave the Overlay size alone");
+        cx.simulate_keystrokes("0");
+        let reset = view.read_with(cx, |this, _| this.settings.clone());
+        assert_eq!((reset.camera_position.x, reset.camera_position.y, reset.camera_zoom), (50.0, 50.0, 100));
+        cx.simulate_keystrokes("escape");
+        assert!(!view.read_with(cx, |this, _| this.framing));
+    }
+
+    #[gpui::test]
+    fn escape_closes_settings_before_full_screen(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("escape", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.set_fullscreen(true, window, cx);
+            this.toggle_settings(window, cx);
+        });
+        cx.simulate_keystrokes("escape");
+        assert!(view.read_with(cx, |this, _| this.settings_tab.is_none() && this.presentation.fullscreen));
+        cx.simulate_keystrokes("escape");
+        assert!(!view.read_with(cx, |this, _| this.presentation.fullscreen));
+    }
+
+    /// What the live region holds once a held key is released.
+    fn said(view: &Entity<BubbleOverlay>, cx: &mut VisualTestContext) -> String {
+        view.update(cx, |this, _| {
+            this.announcer.tick(f64::MAX);
+            this.announcer.text().to_owned()
+        })
+    }
+
+    #[gpui::test]
+    fn a_camera_notice_keeps_the_guide_tip(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("notice", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.show_guide(window, cx);
+            this.status = CameraStatus::Live;
+            this.announce_changes(0, cx);
+        });
+        assert_eq!(said(&view, cx), "Camera on. Camera. Tip 1 of 4.");
+        view.update_in(cx, |this, _, cx| {
+            this.back_guide(cx);
+            this.status = CameraStatus::Unavailable("No camera found.".to_owned());
+            this.announce_changes(0, cx);
+        });
+        assert_eq!(said(&view, cx), "No camera found. Camera. Tip 1 of 4.");
+        view.update_in(cx, |this, window, cx| {
+            this.advance_guide(window, cx);
+            this.announce_changes(0, cx);
+        });
+        assert_eq!(said(&view, cx), guide::tip_message(1), "an old notice is not repeated");
+        press("escape", cx);
+        assert!(view.read_with(cx, |this, _| this.guide_step.is_none()));
+    }
+
+    #[gpui::test]
+    fn changes_made_elsewhere_are_said(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("elsewhere", cx);
+        view.update_in(cx, |this, window, cx| this.set_fullscreen(true, window, cx));
+        assert_eq!(said(&view, cx), "Full screen on");
+        view.update_in(cx, |this, window, cx| {
+            this.set_overlay_visible(false, window, cx);
+            this.set_overlay_visible(true, window, cx);
+        });
+        let first = said(&view, cx);
+        assert_eq!(first, "Camera shown");
+        view.update_in(cx, |this, window, cx| {
+            this.set_overlay_visible(false, window, cx);
+            this.set_overlay_visible(true, window, cx);
+        });
+        let second = said(&view, cx);
+        assert_eq!(second.trim_end(), "Camera shown");
+        assert_ne!(first, second, "a screen reader only speaks a live region that changed");
+        view.update_in(cx, |this, window, cx| {
+            this.run_link_command("cue", &serde_json::json!({"size":200,"position":"top-left"}), window, cx);
+        });
+        assert!(said(&view, cx).starts_with("Full screen off. Size 200. Position "), "{}", said(&view, cx));
+
+        view.update_in(cx, |this, window, cx| {
+            this.set_fullscreen(true, window, cx);
+            this.set_shape(this.settings.shape, window, cx);
+        });
+        assert_eq!(said(&view, cx), "Full screen off");
+        view.update_in(cx, |this, window, cx| {
+            this.scene_save_open = true;
+            this.save_scene_name("Desk", window, cx);
+            this.set_fullscreen(true, window, cx);
+            let saved = this.settings.presets.len() - 1;
+            this.apply_scene_at(saved, window, cx);
+        });
+        assert_eq!(said(&view, cx), "Desk");
+
+        // Turning the link on would open its real port.
+        view.update(cx, |this, cx| {
+            this.settings.prompter_link = true;
+            this.toggle_link(cx);
+        });
+        assert_eq!(said(&view, cx), "Prompter link off");
+    }
+
+    #[gpui::test]
+    fn a_held_key_is_said_once_after_it_settles(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("held", cx);
+        let before = view.read_with(cx, |this, _| (this.announcer.text().to_owned(), this.size()));
+        cx.simulate_keystrokes("+ + +");
+        assert_eq!(view.read_with(cx, |this, _| this.announcer.text().to_owned()), before.0);
+        assert_eq!(said(&view, cx), format!("Size {}", before.1 + 30));
+        cx.simulate_keystrokes("shift-left");
+        assert!(said(&view, cx).starts_with("Position "));
+    }
+
+    #[gpui::test]
+    fn escape_closes_one_layer_at_a_time(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("layers", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.toggle_settings(window, cx);
+            this.open_select = Some("quality");
+            this.scene_rename = Some("scene".to_owned());
+            this.scene_save_open = true;
+        });
+        let open = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| {
+                (
+                    this.scene_save_open,
+                    this.scene_rename.is_some(),
+                    this.open_select.is_some(),
+                    this.settings_tab.is_some(),
+                )
+            })
+        };
+        let mut left = Vec::new();
+        for _ in 0..4 {
+            view.update_in(cx, |this, window, cx| this.close_innermost(window, cx));
+            left.push(open(cx));
+        }
+        assert_eq!(
+            left,
+            [
+                (false, true, true, true),
+                (false, false, true, true),
+                (false, false, false, true),
+                (false, false, false, false)
+            ]
+        );
+    }
+}

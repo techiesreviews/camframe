@@ -9,6 +9,11 @@ const TIPS: [(&str, &str); 4] = [
     ("Scenes", "Open Settings, then Scenes. Save your look and place; choose a Scene to return to it."),
 ];
 
+/// What a screen reader hears when this tip opens.
+pub(super) fn tip_message(step: usize) -> String {
+    format!("{}. Tip {} of {}.", TIPS[step].0, step + 1, TIPS.len())
+}
+
 impl BubbleOverlay {
     pub(super) fn guide_reserve(&self) -> u32 {
         if self.guide_step.is_some() { RESERVE } else { 0 }
@@ -40,7 +45,8 @@ impl BubbleOverlay {
         self.settings_tab = Some(SettingsTab::Camera);
         self.set_overlay_visible(true, window, cx);
         platform::set_bounds(window, self.with_guide_bounds(base), cx);
-        self.announcement = "Camera. Tip 1 of 4.".into();
+        self.focus_for("next-guide", cx).focus(window, cx);
+        self.announcer.say(tip_message(0));
         cx.notify();
     }
     pub(super) fn finish_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -59,6 +65,7 @@ impl BubbleOverlay {
         }
         platform::set_bounds(window, base, cx);
         self.last_origin = Some(base.origin());
+        self.focus.focus(window, cx);
         self.save_now();
         cx.notify();
     }
@@ -71,14 +78,14 @@ impl BubbleOverlay {
             self.settings_tab = if step + 1 == 3 { Some(SettingsTab::Scenes) } else { None };
             self.color_error = false;
             self.framing = false;
-            self.announcement = format!("{}. Tip {} of 4.", TIPS[step + 1].0, step + 2);
+            self.announcer.say(tip_message(step + 1));
             cx.notify();
         }
     }
     pub(super) fn back_guide(&mut self, cx: &mut Context<Self>) {
         let step = self.guide_step.unwrap_or(0).saturating_sub(1);
         self.guide_step = Some(step);
-        self.announcement = format!("{}. Tip {} of 4.", TIPS[step].0, step + 1);
+        self.announcer.say(tip_message(step));
         self.settings_tab = if step == 0 { Some(SettingsTab::Camera) } else { None };
         self.color_error = false;
         self.framing = false;

@@ -132,14 +132,43 @@ func capture(around window: CGRect, name: String, padding: Double = pad) -> Shot
     return Shot(rep: rep, origin: origin, scale: Double(rep.pixelsWide) / w)
 }
 
+/// Runs `check` every 250 ms until it finds no problem or `seconds` have passed. The last answer
+/// counts, so a picture that never arrives still fails. `ms` is how long that took.
+func lastProblem(within seconds: Double, _ check: () -> String?) -> (text: String?, ms: Int) {
+    let start = Date()
+    var problem = check()
+    while problem != nil && Date().timeIntervalSince(start) < seconds {
+        sleepMs(250)
+        problem = check()
+    }
+    return (problem, Int(Date().timeIntervalSince(start) * 1000))
+}
+
 func postMouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left) {
     CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button)?
         .post(tap: .cghidEventTap)
 }
 
+/// Where the pointer is now, in the same global points as the moves.
+func pointerPlace() -> CGPoint {
+    CGEvent(source: nil)?.location ?? CGPoint(x: -1, y: -1)
+}
+
+var pointerMovesSentAgain = 0
+
+/// Moves the pointer and makes sure it got there: the app reads the pointer's place, so a move that
+/// a busy CI Mac dropped would look like an app that does not react.
 func moveMouse(_ p: CGPoint, settleMs: Int = 400) {
-    postMouse(.mouseMoved, p)
-    sleepMs(settleMs)
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let target = CGPoint(x: min(max(p.x, display.minX), display.maxX), y: min(max(p.y, display.minY), display.maxY))
+    for attempt in 1...4 {
+        postMouse(.mouseMoved, target)
+        sleepMs(settleMs)
+        let place = pointerPlace()
+        if abs(place.x - target.x) <= 2 && abs(place.y - target.y) <= 2 { return }
+        log("Pointer is at \(place), not at \(target), after move \(attempt)")
+        if attempt < 4 { pointerMovesSentAgain += 1 }
+    }
 }
 
 func moveMouseAway(from window: CGRect) {
@@ -305,6 +334,11 @@ func checks() -> Int32 {
 
     // 3. Hover: the toolbar and the corner handles show; the empty corner stays see-through.
     moveMouse(global(162, 228))
+    let hoverWait = lastProblem(within: 2.5) {
+        guard let shot = capture(around: bubble.bounds, name: "hover") else { return "no capture" }
+        return shot.at(bubble.bounds, 162, 44).near(backdrop) ? "no toolbar" : nil
+    }
+    log("Hover toolbar: \(hoverWait.text ?? "shown") after \(hoverWait.ms) ms, pointer at \(pointerPlace())")
     if let shot = capture(around: bubble.bounds, name: "hover") {
         pixels["hover.toolbar"] = "\(expectDrawn(shot, "hover toolbar", 162, 44, backdrop))"
         pixels["hover.handle"] = "\(expectDrawn(shot, "hover corner handle", 18, 84, backdrop))"
@@ -505,13 +539,22 @@ func checks() -> Int32 {
         if !captured { failures.append("could not capture Full screen") }
         failures.append(contentsOf: cornerFailures)
         moveMouse(CGPoint(x: display.midX, y: display.minY + 44), settleMs: 400)
-        if let toolbarShot = capture(around: bubble.bounds, name: "fullscreen-toolbar\(suffix)", padding: 0) {
+        // The toolbar and the Compact camera below get the same patience, with the pointer left still.
+        let toolbarProblem = lastProblem(within: 2.5) {
+            refresh()
+            guard let toolbarShot = capture(around: bubble.bounds, name: "fullscreen-toolbar\(suffix)", padding: 0) else {
+                return "could not capture Full screen toolbar"
+            }
             let toolbarPixel = toolbarShot.at(bubble.bounds, bubble.bounds.width / 2, 44)
             let cameraPixel = toolbarShot.at(bubble.bounds, bubble.bounds.width / 2, 120)
-            if toolbarPixel.b > 80 || cameraPixel.b < 80 {
-                failures.append("Full screen reuses a scaled Compact scene instead of repainting the toolbar and camera")
-            }
-        } else { failures.append("could not capture Full screen toolbar") }
+            return toolbarPixel.b > 80 || cameraPixel.b < 80
+                ? "Full screen reuses a scaled Compact scene instead of repainting the toolbar and camera" : nil
+        }
+        fullScreenTimes["round\(round).toolbar.\(toolbarProblem.text == nil ? "repaintMs" : "gaveUpMs")"] = toolbarProblem.ms
+        if let text = toolbarProblem.text {
+            log("Full screen toolbar did not appear, pointer at \(pointerPlace())")
+            failures.append(text)
+        }
         pressKey(0x35, pid: pid)
         sleepMs(400)
         refresh()
@@ -519,16 +562,21 @@ func checks() -> Int32 {
            abs(bubble.bounds.minX - compact.minX) > 2 || abs(bubble.bounds.minY - compact.minY) > 2 {
             failures.append("Escape did not restore compact bounds")
         }
-        if let shot = capture(around: bubble.bounds, name: "compact-after-escape\(suffix)") {
+        let escapeProblem = lastProblem(within: 2.5) {
+            refresh()
+            guard let shot = capture(around: bubble.bounds, name: "compact-after-escape\(suffix)") else {
+                return "could not capture Compact after Escape"
+            }
             let corner = shot.at(bubble.bounds, 4, 4)
             let centre = cameraCenter(bubble.bounds)
             let camera = shot.at(bubble.bounds, centre.0, centre.1)
             pixels["compactAfterEscape\(suffix).corner"] = "\(corner)"
             pixels["compactAfterEscape\(suffix).camera"] = "\(camera)"
-            if !corner.near(backdrop) || camera.r >= 150 || camera.b < 80 {
-                failures.append("Escape did not repaint the Compact camera before the next pointer event")
-            }
-        } else { failures.append("could not capture Compact after Escape") }
+            return !corner.near(backdrop) || camera.r >= 150 || camera.b < 80
+                ? "Escape did not repaint the Compact camera before the next pointer event" : nil
+        }
+        fullScreenTimes["round\(round).escape.\(escapeProblem.text == nil ? "repaintMs" : "gaveUpMs")"] = escapeProblem.ms
+        if let text = escapeProblem.text { failures.append(text) }
     }
 
     // Whole screen for the record.
@@ -544,6 +592,7 @@ func checks() -> Int32 {
     report["activeAppDuringOtherAppCheck"] = frontApp
     report["pixels"] = pixels
     report["fullScreenRepaintMs"] = fullScreenTimes
+    report["pointerMovesSentAgain"] = pointerMovesSentAgain
     report["backdrop"] = "\(backdrop)"
     report["captureScale"] = circle.scale
     report["rust"] = [

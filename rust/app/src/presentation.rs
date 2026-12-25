@@ -7,8 +7,7 @@ pub(super) struct Presentation {
     pub compact: Option<Rect>,
     pub transition: Option<(Rect, Rect, Instant)>,
     pub surface_transition: Option<(f64, Instant)>,
-    pub chrome_shown: bool,
-    pub chrome_at: u64,
+    pub toolbar: camframe_core::interaction::FullscreenToolbar,
     areas: Vec<Rect>,
 }
 
@@ -173,9 +172,9 @@ impl BubbleOverlay {
         if fullscreen {
             window.activate_window();
         }
-        self.presentation.chrome_at = self.now_ms();
-        self.presentation.chrome_shown = true;
+        self.presentation.toolbar.show(self.now_ms());
         self.set_overlay_visible(true, window, cx);
+        self.announcer.say(if fullscreen { "Full screen on" } else { "Full screen off" });
         self.move_to(target, window, cx);
         self.sync_capture_view(window, cx);
     }

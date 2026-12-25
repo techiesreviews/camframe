@@ -62,6 +62,14 @@ impl BubbleOverlay {
             self.toggle_settings(window, cx);
         }
         self.framing = !self.framing;
+        self.announcer.say(if self.framing {
+            "Framing on. Arrow keys move the picture, plus and minus zoom, 0 resets."
+        } else {
+            "Framing off"
+        });
+        if window.last_input_was_keyboard() {
+            self.focus_for("position-button", cx).focus(window, cx);
+        }
         cx.notify();
     }
     pub(super) fn sync_color_input(&mut self, cx: &mut Context<Self>) {
@@ -74,7 +82,7 @@ impl BubbleOverlay {
         self.color_error = false;
     }
     pub(super) fn patch_settings(&mut self, patch: Value, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_select = None;
+        self.close_select(window, cx);
         let previous = self.settings.clone();
         self.settings = self.settings.with_patch(&patch);
         self.settings =
@@ -92,13 +100,23 @@ impl BubbleOverlay {
         self.save_at = Some(self.now_ms() + POSITION_SAVE_DELAY_MS);
         cx.notify();
     }
-    pub(super) fn toggle_settings(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_tab = if self.settings_tab.is_some() { None } else { Some(SettingsTab::Camera) };
         self.open_select = None;
         self.settings_scroll.set_offset(point(px(0.0), px(0.0)));
         self.settings_scrollbar.set(false);
         self.framing = false;
         self.color_error = false;
+        let keyboard = window.last_input_was_keyboard();
+        if self.settings_tab.is_some() {
+            self.settings_invoker = window.focused(cx);
+            *self.revealed_focus.borrow_mut() = None;
+            if keyboard {
+                self.focus_for("camera-tab", cx).focus(window, cx);
+            }
+        } else if let Some(invoker) = self.settings_invoker.take().filter(|_| keyboard) {
+            invoker.focus(window, cx);
+        }
         cx.notify();
     }
     fn run_control(&mut self, control: &Control, window: &mut Window, cx: &mut Context<Self>) {
@@ -132,11 +150,13 @@ impl BubbleOverlay {
         control: Control,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        let focus = self.focus_for(&id, cx);
         div()
             .id(SharedString::from(id))
             .role(gpui::Role::Button)
             .aria_label(label.clone())
-            .tab_index(0)
+            .child(self.reveal_on_focus(&focus))
+            .track_focus(&focus)
             .px(px(7.0))
             .h(px(28.0))
             .flex()
@@ -151,7 +171,7 @@ impl BubbleOverlay {
             .text_color(rgb(TEXT))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(0x27272a)))
-            .focus(|s| s.border_color(rgb(0xfb923c)))
+            .focus(|s| s.border_color(rgb(keyboard_control::FOCUS_COLOR)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.run_control(&control, window, cx);
@@ -176,7 +196,12 @@ impl BubbleOverlay {
             .role(gpui::Role::ComboBox)
             .aria_label(label.to_owned())
             .aria_expanded(self.open_select == Some(key))
-            .when(options.is_empty(), |field| field.opacity(0.42).tab_index(-1).cursor(CursorStyle::Arrow))
+            .when(options.is_empty(), |field| {
+                field
+                    .opacity(0.42)
+                    .track_focus(&self.focus_for(&format!("{key}-select"), cx).tab_stop(false))
+                    .cursor(CursorStyle::Arrow)
+            })
             .h(px(30.0))
             .w_full()
             .relative()
@@ -257,6 +282,7 @@ impl BubbleOverlay {
             .border_0()
             .when(key == "alwaysOnTop", |row| row.border_t_1().border_color(rgb(0x1b1b1c)))
             .rounded_none()
+            .focus_visible(keyboard_control::focus_ring)
             .justify_between()
             .child(div().text_color(rgb(MUTED)).child(label))
             .child(
@@ -310,12 +336,13 @@ impl BubbleOverlay {
                     .aria_min_numeric_value(f64::from(min))
                     .aria_max_numeric_value(f64::from(max))
                     .aria_numeric_value_step(1.0)
-                    .tab_index(0)
+                    .child(self.reveal_on_focus(&self.focus_for(key, cx)))
+                    .track_focus(&self.focus_for(key, cx))
                     .h(px(14.0))
                     .w_full()
                     .relative()
                     .cursor_pointer()
-                    .focus(|s| s.bg(rgb(0x343438)))
+                    .focus_visible(keyboard_control::focus_ring)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -499,7 +526,13 @@ impl BubbleOverlay {
                                         .flex()
                                         .items_center()
                                         .gap(px(8.0))
-                                        .child(div().w(px(68.0)).flex_shrink_0().child(self.color_input.clone()))
+                                        .child(
+                                            div()
+                                                .w(px(68.0))
+                                                .flex_shrink_0()
+                                                .child(self.reveal_on_focus(&self.color_input.focus_handle(cx)))
+                                                .child(self.color_input.clone()),
+                                        )
                                         .child(
                                             div().flex().flex_wrap().justify_end().gap(px(4.0)).children(
                                                 [

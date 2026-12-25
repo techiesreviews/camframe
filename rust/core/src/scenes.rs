@@ -90,24 +90,58 @@ pub fn scene_export(settings: &Settings) -> Value {
     json!({ "format": SCENE_EXPORT_FORMAT, "version": SCENE_EXPORT_VERSION, "scenes": settings.presets })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum SceneSaveError {
+    NameExists,
+    Full,
+}
+
+/// A checked save into a Scene list. Prepare before building the Scene, then save into the same
+/// list without changing it in between.
+pub struct SceneSave {
+    replacement: Option<usize>,
+}
+
+impl SceneSave {
+    pub fn prepare(scenes: &[Scene], name: &str, replace: bool) -> Result<Self, SceneSaveError> {
+        let replacement = scenes.iter().position(|scene| same_name(&scene.name, name));
+        if replacement.is_some() && !replace {
+            return Err(SceneSaveError::NameExists);
+        }
+        if replacement.is_none() && scenes.len() >= SCENE_LIMIT {
+            return Err(SceneSaveError::Full);
+        }
+        Ok(Self { replacement })
+    }
+
+    /// Returns the saved index and whether it replaced a Scene. Stores the Scene without sanitizing.
+    pub fn save(self, scenes: &mut Vec<Scene>, mut scene: Scene) -> (usize, bool) {
+        if let Some(index) = self.replacement {
+            scene.id.clone_from(&scenes[index].id);
+            scenes[index] = scene;
+            (index, true)
+        } else {
+            let index = scenes.len();
+            scenes.push(scene);
+            (index, false)
+        }
+    }
+}
+
 pub fn save_look(settings: &Settings, name: &str, id: &str) -> Result<(Settings, String), String> {
     let name = crate::js::slice_utf16(crate::js::trim(name), 40);
     if name.is_empty() {
         return Err("A Scene needs a name.".into());
     }
-    let existing = settings.presets.iter().find(|scene| same_name(&scene.name, &name));
-    if existing.is_none() && settings.presets.len() >= SCENE_LIMIT {
-        return Err("Full: delete a Scene to save a new one.".into());
-    }
-    let id = existing.map_or_else(|| id.to_string(), |scene| scene.id.clone());
-    let scene = Scene { id: id.clone(), name, settings: settings.scene_settings(), layout: None };
+    let mut save = SceneSave::prepare(&settings.presets, &name, true)
+        .map_err(|_| "Full: delete a Scene to save a new one.".to_string())?;
+    // Saving a look writes to the first Scene with the chosen id, even if names differ.
+    let id = save.replacement.map_or(id, |index| settings.presets[index].id.as_str());
+    save.replacement = settings.presets.iter().position(|scene| scene.id == id);
+    let scene = Scene { id: id.into(), name, settings: settings.scene_settings(), layout: None };
     let mut scenes = settings.presets.clone();
-    if let Some(index) = scenes.iter().position(|s| s.id == id) {
-        scenes[index] = scene;
-    } else {
-        scenes.push(scene);
-    }
-    Ok((with_scenes(settings, &scenes), id))
+    save.save(&mut scenes, scene);
+    Ok((with_scenes(settings, &scenes), id.into()))
 }
 
 pub fn rename_scene(settings: &Settings, id: &str, name: &str) -> Result<Settings, String> {
@@ -208,6 +242,13 @@ pub fn apply_scene(
     }
 }
 
+/// How long "Undo changes" stays offered after the last edit that followed into a Scene.
+const CHANGE_UNDO_MS: u64 = 10_000;
+/// How long "Undo delete" stays offered after a Scene is deleted.
+const DELETE_UNDO_MS: u64 = 6_000;
+/// How long a Scene shows its "saved" flash after an edit followed into it.
+const SAVED_FLASH_MS: u64 = 1_800;
+
 struct Change {
     scene: Scene,
     look: crate::settings::SceneSettings,
@@ -247,10 +288,22 @@ impl SceneEdits {
             None
         }
     }
-    pub fn removal_preview(&self, now: u64) -> Option<(&Scene, usize, u64)> {
-        self.removal.as_ref().filter(|r| now < r.until).map(|r| (&r.scene, r.index, r.until - now))
+    /// The deleted Scene, where it stood, and the share (1.0 down to 0.0) of its undo time left.
+    pub fn removal_preview(&self, now: u64) -> Option<(&Scene, usize, f32)> {
+        self.removal
+            .as_ref()
+            .filter(|r| now < r.until)
+            .map(|r| (&r.scene, r.index, (r.until - now) as f32 / DELETE_UNDO_MS as f32))
     }
-    pub fn change_remaining(&self, id: &str, now: u64) -> Option<u64> {
+    /// The share (1.0 down to 0.0) of the Scene's "Undo changes" time left, if it is offered.
+    pub fn change_share(&self, id: &str, now: u64) -> Option<f32> {
+        self.change_remaining(id, now).map(|remaining| remaining as f32 / CHANGE_UNDO_MS as f32)
+    }
+    /// True for a short moment after an edit followed into the Scene.
+    pub fn just_saved(&self, id: &str, now: u64) -> bool {
+        self.change_remaining(id, now).is_some_and(|remaining| remaining > CHANGE_UNDO_MS - SAVED_FLASH_MS)
+    }
+    fn change_remaining(&self, id: &str, now: u64) -> Option<u64> {
         self.change.as_ref().filter(|c| c.scene.id == id && now < c.until).map(|c| c.until - now)
     }
     pub fn can_undo_change(&self, id: &str, now: u64) -> bool {
@@ -279,9 +332,10 @@ impl SceneEdits {
         if let Some(change) = &mut self.change
             && change.scene.id == id
         {
-            change.until = now + 10000;
+            change.until = now + CHANGE_UNDO_MS;
         } else {
-            self.change = Some(Change { scene: scene.clone(), look: before.scene_settings(), until: now + 10000 });
+            self.change =
+                Some(Change { scene: scene.clone(), look: before.scene_settings(), until: now + CHANGE_UNDO_MS });
         }
         let settings = if scene.layout.is_some() {
             next.scene_settings()
@@ -319,7 +373,8 @@ impl SceneEdits {
     }
     pub fn delete(&mut self, settings: &Settings, id: &str, active: bool, now: u64) -> Option<Settings> {
         let index = settings.presets.iter().position(|s| s.id == id)?;
-        self.removal = Some(Removal { scene: settings.presets[index].clone(), index, active, until: now + 6000 });
+        self.removal =
+            Some(Removal { scene: settings.presets[index].clone(), index, active, until: now + DELETE_UNDO_MS });
         let scenes = settings.presets.iter().filter(|s| s.id != id).cloned().collect::<Vec<_>>();
         Some(with_scenes(settings, &scenes))
     }
@@ -344,6 +399,60 @@ impl SceneEdits {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{LayoutSize, SceneLayout, Spot};
+
+    #[test]
+    fn link_save_checks_duplicate_names_before_the_limit() {
+        let mut presets = Vec::new();
+        let settings = Settings::default().scene_settings();
+        for i in 0..SCENE_LIMIT {
+            let name = format!("Scene {i}");
+            SceneSave::prepare(&presets, &name, false)
+                .unwrap()
+                .save(&mut presets, Scene { id: format!("id-{i}"), name, settings: settings.clone(), layout: None });
+        }
+
+        assert_eq!(SceneSave::prepare(&presets, "SCENE 1", false).err(), Some(SceneSaveError::NameExists));
+        assert_eq!(SceneSave::prepare(&presets, "New", true).err(), Some(SceneSaveError::Full));
+
+        let (index, replaced) = SceneSave::prepare(&presets, "SCENE 1", true)
+            .unwrap()
+            .save(&mut presets, Scene { id: "unused".into(), name: "SCENE 1".into(), settings, layout: None });
+        assert_eq!((index, replaced), (1, true));
+        assert_eq!(presets.len(), SCENE_LIMIT);
+        assert_eq!(presets[1].id, "id-1");
+        assert_eq!(presets[1].name, "SCENE 1");
+        assert_eq!(presets[2].id, "id-2");
+    }
+
+    #[test]
+    fn link_save_keeps_the_layout_and_serialized_scene() {
+        let mut presets = Vec::new();
+        let scene = Scene {
+            id: "preset-1-2".into(),
+            name: "Corner".into(),
+            settings: Settings::default().scene_settings(),
+            layout: Some(SceneLayout {
+                size: LayoutSize::Small,
+                position: Some(Spot::Right),
+                margin: Some(12),
+                within_right: Some(0.5),
+            }),
+        };
+        let serialized = serde_json::to_vec(&scene).unwrap();
+        let (index, replaced) = SceneSave::prepare(&presets, &scene.name, false).unwrap().save(&mut presets, scene);
+        assert_eq!((index, replaced), (0, false));
+        assert_eq!(serde_json::to_vec(&presets[0]).unwrap(), serialized);
+    }
+
+    #[test]
+    fn save_look_still_replaces_by_id_after_checking_the_name() {
+        let (settings, id) = save_look(&Settings::default(), "Old", "desk").unwrap();
+        let (settings, saved_id) = save_look(&settings, "  New  ", &id).unwrap();
+        assert_eq!(saved_id, id);
+        assert_eq!(settings.presets.len(), 1);
+        assert_eq!(settings.presets[0].name, "New");
+    }
 
     #[test]
     fn keyboard_undo_restores_a_delete_before_an_active_scene_change() {
@@ -353,15 +462,34 @@ mod tests {
         let next = settings.with_patch(&json!({"shape":"portrait"}));
         let changed = edits.follow(&settings, next, &id, &json!({"shape":"portrait"}), 10);
         let _deleted = edits.delete(&changed, &other, false, 20).unwrap();
+        assert_eq!(edits.removal_preview(20).map(|(_, i, share)| (i, share)), Some((1, 1.0)));
         assert_eq!(edits.undo_target(&id, 30), Some(UndoKind::Delete));
-        assert_eq!(edits.removal_preview(30).map(|(_, i, remaining)| (i, remaining)), Some((1, 5990)));
-        assert_eq!(edits.change_remaining(&id, 30), Some(9980));
+        assert_eq!(edits.removal_preview(30).map(|(_, i, share)| (i, share)), Some((1, 5990.0 / 6000.0)));
+        assert_eq!(edits.change_share(&id, 30), Some(9980.0 / 10000.0));
         assert!(edits.removal_preview(6020).is_none());
         assert_eq!(edits.undo_target(&id, 6020), Some(UndoKind::Change));
         assert_eq!(edits.undo_target("another", 6020), None);
-        assert_eq!(edits.change_remaining("another", 30), None);
+        assert_eq!(edits.change_share("another", 30), None);
         assert_eq!(edits.undo_target(&id, 10010), None);
-        assert_eq!(edits.change_remaining(&id, 10010), None);
+        assert_eq!(edits.change_share(&id, 10010), None);
+    }
+
+    #[test]
+    fn a_followed_edit_flashes_saved_for_its_first_moment_and_restarts_on_the_next_edit() {
+        let (settings, id) = save_look(&Settings::default(), "Desk", "desk").unwrap();
+        let mut edits = SceneEdits::default();
+        assert!(!edits.just_saved(&id, 0));
+        let next = settings.with_patch(&json!({"shape":"portrait"}));
+        let changed = edits.follow(&settings, next, &id, &json!({"shape":"portrait"}), 1000);
+        assert!(edits.just_saved(&id, 1000));
+        assert!(edits.just_saved(&id, 2799));
+        assert!(!edits.just_saved(&id, 2800));
+        assert!(!edits.just_saved("another", 1000));
+        assert_eq!(edits.change_share(&id, 6000), Some(0.5));
+        let again = changed.with_patch(&json!({"shape":"landscape"}));
+        edits.follow(&changed, again, &id, &json!({"shape":"landscape"}), 5000);
+        assert!(edits.just_saved(&id, 5000));
+        assert_eq!(edits.change_share(&id, 5000), Some(1.0));
     }
 
     #[test]

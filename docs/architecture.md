@@ -38,6 +38,7 @@ global shortcuts / tray
 | `src/prompter-link.js` | The opt-in Prompter link: the `127.0.0.1:47833` HTTP server's lifecycle and state, origin/host/body checks, cue parsing, what a cue means (`cueAction`), and the status, which formats the Scene library's answers (`linkStatusBody`, `sceneDetail`, `lookOf`) | Main, `src/prompter-control.js` (`cueAction`, `linkStatusBody`, `sceneDetail`); injected `createServer` |
 | `src/prompter-control.js` | What a checked Prompter link request does: cues (`cueAction` then geometry), layout Scene saves, the small size, and the status `view` (ADR 0035) | Main; injected geometry, Scene state and commit |
 | `src/prompter-link-view.js` | What the Overlay shows for the Prompter link (on, off/starting/on/error, status text, button title) from `prompterLink` and `prompterLinkStatus`; the toolbar button and its hidden description render it | Overlay, tests |
+| `src/single-instance.js` | One CamFrame at a time (ADR 0050): the lock, the running copy that shows itself, and the second copy that ends without saving | Main; injected Electron `app` |
 | `src/preferences-store.js` | The Preferences file on disk: one-step saves (temporary file, flush, rename), the last good copy, which text to load (ADR 0039), refusing saves over an unreadable primary (ADR 0044), and the retained load outcome (ADR 0045) | Main; injected `fs` and platform |
 | `src/settings.js` | Preferences schema, sanitization, loading/migration (`preferencesFromDocument`), Scene snapshots, camera/window dimensions | Main, Scene library, geometry, Overlay, tests |
 | `src/overlay.js` | DOM rendering and event wiring for the Overlay, Inline settings and the onboarding view; mounts the Scenes tab; in the browser QA preview, a bridge fake that runs the real Scene library | `overlay.html` |
@@ -50,7 +51,9 @@ global shortcuts / tray
 | `test/*.test.js` | One suite per module, the Preferences fixture contract, static markup/CSS/wiring contracts (`overlay-markup.test.js`), and the release version agreement check (`release-version.test.js`) | `npm test` / `checks.yml` |
 | `test/fixtures/preferences/` | Language-neutral sanitize, load, and Scene import cases every Preferences implementation must pass | Node tests; future ports |
 | `scripts/electron-smoke.mjs` | Real Electron lifecycle, preload/IPC, synthetic-camera, Full screen/profile, accessibility-emulation, and screenshot smoke | `npm run test:electron` / Windows CI; uses main-process-only `CAMFRAME_E2E*` environment hooks |
+| `scripts/package-check.mjs`, `scripts/package-check-lib.mjs` | Compares a finished Electron build with the source tree: the exact files and bytes in the ASAR, `package.json` name/version/type/main, English as the only language, the processor of the main program, and the version and processor in each download name; lists every download with its size and SHA-256 | `node scripts/package-check.mjs <x64\|arm64>` after a build; both Electron build workflows, before the upload (ADR 0048) |
 | `.github/workflows/checks.yml` | `npm ci` without the Electron binary, then `npm test` on Node 24; read-only token, no secrets, no build, no publish (`test/workflows.test.js`) | Every pull request and every push to `dev` |
+| `.github/workflows/dev-test-build.yml` | Unsigned test downloads of `dev`: CamFrame and CamFrame Rust, each for Windows and macOS, linked on the run page; read-only token, publishes nothing (`test/workflows.test.js`) | Every push to `dev`, a pull request that changes it or the package check, or by hand |
 | `.github/workflows/build-desktop.yml` | Tagged Windows/macOS build and GitHub release; a tag build must be for exactly `v<version>` and there must be exactly one dated `docs/verification/runs/<date>-v<version>-go.md` with the lines `- **Decision:** Go` and `- **Version:** <version>` (`test/release-version.test.js`, ADR 0034) | Manual dispatch on a branch (builds, publishes nothing) or `v*` tag (ADR 0034) |
 
 ## State ownership
@@ -78,6 +81,8 @@ The active Scene (`activeSceneId` in the Scene session, `activePresetId` on the 
 - Live reduced-motion, forced-colors, and increased-contrast media queries reflected as Overlay data attributes.
 
 ## Startup sequence
+
+Before these steps, `single-instance.js` asks for the single-instance lock (ADR 0050). A copy that does not get it ends at once with `app.exit()` and does none of them; the running copy then does what **Open controls** does. CamFrame Rust follows the same rule in `rust/core/src/single_start.rs`, before it opens Preferences.
 
 1. Electron becomes ready and hides the macOS Dock icon when available.
 2. Main reads `preferences.json` through the Preferences store (the last good copy when the file is broken, ADR 0039) and passes its text to `preferencesFromDocument()`, which applies the legacy migrations, sanitizes, then forces startup visibility and topmost to `true`.

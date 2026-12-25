@@ -79,6 +79,10 @@ npm run dist:mac
 
 Native Apple Silicon and Intel builds are produced by the GitHub Actions desktop-build workflow. The macOS app includes the required camera permission description. Unsigned development builds may trigger Windows SmartScreen or macOS Gatekeeper warnings.
 
+## Try the newest test build
+
+Every change merged into `dev` makes unsigned test downloads for Windows and macOS. Open [the test builds page](https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev), click the newest finished run, and pick a download from its list (a run takes 20 to 40 minutes; one with a red cross still lists the builds that worked). You need to be signed in to GitHub, and GitHub keeps the files for 90 days. For normal use, take the [latest release](https://github.com/techiesreviews/camframe/releases/latest).
+
 ## Performance and download size
 
 The Overlay uses one camera stream and native Chromium video elements; Progressive blur's optional second video shares that stream. It does not copy frames through canvas or JavaScript. Camera quality defaults to 1280x720, prefers 60 fps camera modes without letting Chromium discard early frames, and remains unchanged when entering or leaving Full screen, avoiding mode-change track renegotiation. Unsupported quality changes keep the current working stream. CamFrame uses a motion-first content hint, leaves GPU acceleration enabled, and disables background throttling only for the Overlay window. Transparent areas stay click-through, while forwarded pointer movement reveals the controls without clipping the antialiased camera edge.

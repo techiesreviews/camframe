@@ -2,7 +2,7 @@
 use super::*;
 use camframe_core::{
     prompter, scenes,
-    settings::{LayoutSize, Scene, SceneLayout, Spot},
+    settings::{LayoutSize, SCENE_LIMIT, Scene, SceneLayout, Spot},
 };
 use serde_json::{Value, json};
 
@@ -28,6 +28,13 @@ impl BubbleOverlay {
                 Err(message) => self.link_message = message,
             }
         }
+        self.announcer.say(if !self.link_message.is_empty() {
+            self.link_message.as_str()
+        } else if self.settings.prompter_link {
+            "Prompter link on"
+        } else {
+            "Prompter link off"
+        });
         self.save_now();
         cx.notify();
     }
@@ -48,7 +55,7 @@ impl BubbleOverlay {
         match kind {
             "status" => (
                 200,
-                json!({"app":"camframe","version":env!("CARGO_PKG_VERSION"),"api":2,"sceneLimit":6,"scenes":self.settings.presets.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),
+                json!({"app":"camframe","version":env!("CARGO_PKG_VERSION"),"api":2,"sceneLimit":SCENE_LIMIT,"scenes":self.settings.presets.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),
                 "smallSize":self.settings.prompter_small_size,"margin":self.settings.prompter_margin,"activeScene":self.settings.presets.iter().find(|s|s.id==self.active_scene_id).map(|s|s.name.clone()),
                 "view":self.link_view(window,cx),"look":prompter::look(&self.settings),"sceneDetails":self.settings.presets.iter().map(|s|prompter::scene_detail(s,&self.settings)).collect::<Vec<_>>()}),
             ),
@@ -158,7 +165,9 @@ impl BubbleOverlay {
         };
         self.finish_guide(window, cx);
         let current = self.compact_reference(window);
-        let keep = bare && plan.size == self.size() && plan.position == current.origin();
+        let moved = plan.size != self.size() || plan.position != current.origin();
+        let keep = bare && !moved;
+        let left_full_screen = self.presentation.fullscreen;
         self.presentation.change_mode(false, cx.reduce_motion(), Instant::now());
         self.presentation.compact = None;
         self.settings.size = plan.size;
@@ -168,6 +177,10 @@ impl BubbleOverlay {
             self.scene_edits.clear_change();
         }
         self.set_overlay_visible(true, window, cx);
+        if left_full_screen || moved {
+            let place = format!("Size {}. Position {}, {}", plan.size, plan.position.x, plan.position.y);
+            self.announcer.say(if left_full_screen { format!("Full screen off. {place}") } else { place });
+        }
         let bounds = geometry::window_size(self.settings.shape, self.size()).at(plan.position);
         self.move_to(bounds, window, cx);
         self.sync_capture_view(window, cx);
@@ -180,21 +193,23 @@ impl BubbleOverlay {
     }
     fn save_link_scene(&mut self, body: &Value, window: &mut Window, cx: &mut Context<Self>) -> (u16, Value) {
         let name = body["name"].as_str().unwrap_or("");
-        let existing = self.settings.presets.iter().position(|s| scenes::same_name(&s.name, name));
-        if existing.is_some() && body["replace"] != true {
-            return error(
-                409,
-                "scene-exists",
-                "A Scene with that name already exists. Send replace: true to save over it.",
-            );
-        }
-        if existing.is_none() && self.settings.presets.len() >= 6 {
-            return error(
-                409,
-                "scene-limit",
-                "CamFrame keeps at most 6 Scenes. Delete one or replace an existing name.",
-            );
-        }
+        let save = match scenes::SceneSave::prepare(&self.settings.presets, name, body["replace"] == true) {
+            Ok(save) => save,
+            Err(scenes::SceneSaveError::NameExists) => {
+                return error(
+                    409,
+                    "scene-exists",
+                    "A Scene with that name already exists. Send replace: true to save over it.",
+                );
+            }
+            Err(scenes::SceneSaveError::Full) => {
+                return error(
+                    409,
+                    "scene-limit",
+                    &format!("CamFrame keeps at most {SCENE_LIMIT} Scenes. Delete one or replace an existing name."),
+                );
+            }
+        };
         let (plan, area) = match self.link_plan(body, window, cx) {
             Ok(plan) => plan,
             Err(message) => return error(422, "does-not-fit", &message),
@@ -211,18 +226,10 @@ impl BubbleOverlay {
             margin: body.get("margin").map(pixels),
             within_right: body["withinRight"].as_f64(),
         };
-        let id = existing.map_or_else(
-            || format!("preset-{}-{}", std::process::id(), self.clock.elapsed().as_nanos()),
-            |i| self.settings.presets[i].id.clone(),
-        );
-        let scene = Scene { id: id.clone(), name: name.into(), settings: saved.scene_settings(), layout: Some(layout) };
-        let index = existing.unwrap_or(self.settings.presets.len());
-        if existing.is_some() {
-            self.settings.presets[index] = scene.clone();
-        } else {
-            self.settings.presets.push(scene.clone());
-        }
-        if self.active_scene_id == id {
+        let id = format!("preset-{}-{}", std::process::id(), self.clock.elapsed().as_nanos());
+        let scene = Scene { id, name: name.into(), settings: saved.scene_settings(), layout: Some(layout) };
+        let (index, replaced) = save.save(&mut self.settings.presets, scene);
+        if self.active_scene_id == self.settings.presets[index].id {
             self.active_scene_id.clear();
             self.scene_edits.clear_change();
         }
@@ -230,7 +237,7 @@ impl BubbleOverlay {
         self.save_now();
         self.update_tray_scenes();
         cx.notify();
-        let mut answer = json!({"ok":true,"scene":prompter::scene_detail(&scene,&self.settings),"replaced":existing.is_some(),"saved":{"size":plan.size,"requestedSize":plan.requested_size,"clamped":plan.clamped,
+        let mut answer = json!({"ok":true,"scene":prompter::scene_detail(&self.settings.presets[index],&self.settings),"replaced":replaced,"saved":{"size":plan.size,"requestedSize":plan.requested_size,"clamped":plan.clamped,
             "camera":rect(geometry::camera_rect_for(geometry::window_size(self.settings.shape,plan.size).at(plan.position))),"workArea":rect(area)}});
         if body["apply"] == true {
             self.apply_scene_at(index, window, cx);

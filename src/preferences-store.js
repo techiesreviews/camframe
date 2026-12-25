@@ -36,8 +36,8 @@ export function createPreferencesStore(path, fs = nodeFs, platform = process.pla
   // for `preferences.json`, whose save must not be lost; the last good copy is never written in
   // place, because a cut-off write would destroy the one complete copy left.
   function replace(file, text, { inPlaceWhenBlocked = false } = {}) {
-    // CamFrame can run twice (it has no single-instance lock), so each save gets its own temporary
-    // file, named by process and save; a shared name would let one copy rename the other's half.
+    // Two copies can still meet here (an older CamFrame has no single-instance lock), so each save
+    // gets its own temporary file, named by process and save; a shared name would let one copy rename the other's half.
     sequence += 1
     const temporary = `${file}.${process.pid}-${sequence}.tmp`
     let renamed = false

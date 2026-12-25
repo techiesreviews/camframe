@@ -1,0 +1,121 @@
+name: Test build of dev
+
+# Builds the downloadable test version of dev after every merge, so Lex can try it before a release (TOOLS-142).
+# Never publishes a release, never creates a tag, never signs: the files stay on the run page for GitHub's normal
+# 90 days. The fixed place to open is this workflow's page; the newest run lists its downloads:
+# https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev
+# When two merges land close together, the build of the older one stops and only the newer one is built.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+  # A change to this file or to the package check is tried on its own pull request.
+  pull_request:
+    paths:
+      - '.github/workflows/dev-test-build.yml'
+      - 'scripts/package-check*.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  camframe:
+    name: CamFrame (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            arch: x64
+            os: windows-latest
+            command: npm.cmd run dist -- --x64
+          - platform: macos-arm64
+            arch: arm64
+            os: macos-15
+            command: npm run dist:mac -- --arm64
+          - platform: macos-x64
+            arch: x64
+            os: macos-15-intel
+            command: npm run dist:mac -- --x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: ${{ matrix.command }}
+
+      - name: Check the package against the source
+        run: node scripts/package-check.mjs ${{ matrix.arch }}
+
+      - name: Upload application
+        uses: actions/upload-artifact@v7
+        with:
+          name: camframe-${{ matrix.platform }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  rust-windows:
+    name: CamFrame Rust (Windows)
+    uses: ./.github/workflows/rust-windows.yml
+
+  rust-macos:
+    name: CamFrame Rust (macOS)
+    uses: ./.github/workflows/rust-macos.yml
+
+  downloads:
+    name: List the downloads
+    # Also when one build failed, so the others can still be found; not when a newer merge stopped this run.
+    if: ${{ !cancelled() }}
+    needs: [camframe, rust-windows, rust-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Write the download links on the run page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_PAGE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | [.name, .id] | @tsv' > artifacts.tsv
+          link() {
+            id=$(awk -F '\t' -v name="$1" '$1 == name { print $2; exit }' artifacts.tsv)
+            if [ -n "$id" ]; then echo "- [$2]($RUN_PAGE/artifacts/$id)"; else echo "- $2: not built, see the failed job"; fi
+          }
+          {
+            echo '## Download this test build'
+            echo
+            echo 'Sign in to GitHub first. Each link downloads a zip; unpack it and start the app or its installer.'
+            echo
+            link camframe-windows-x64 'CamFrame for Windows'
+            link camframe-macos-arm64 'CamFrame for Mac (Apple Silicon)'
+            link camframe-macos-x64 'CamFrame for Mac (Intel)'
+            link camframe-rust-windows-x64 'CamFrame Rust for Windows'
+            link camframe-rust-macos-arm64-beta 'CamFrame Rust for Mac (Apple Silicon)'
+            link camframe-rust-macos-x64-beta 'CamFrame Rust for Mac (Intel)'
+            echo
+            echo 'These are unsigned test builds, not releases. Windows or macOS may warn before the first start.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

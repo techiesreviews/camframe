@@ -32,6 +32,8 @@ feature to match CamFrame 0.9.0 (TOOLS-393); this file lists what works so far.
   `--demo-pattern`.
 - The tray (menu bar on macOS): controls, Help & onboarding, Show camera, Scenes with the active
   Scene marked, and Quit. Windows double-click opens the controls.
+- One CamFrame at a time (ADR 0050): starting it again shows the running camera, also when it was
+  hidden, and the new copy ends. A copy with its own `--settings-dir` runs beside it.
 
 Part 2 adds inline Camera and Style controls: camera selection with a default fallback and device
 rescans, 480p through 2160p quality requests, Mirror, Always on top, the frame width, Glow with
@@ -67,6 +69,37 @@ and Help reopens it. Native reduced-motion and high-contrast settings are checke
 Controls expose names, states and focus to screen readers; Scene changes have a live announcement.
 NVDA and VoiceOver still require a human check.
 
+### Keyboard
+
+Every control works without a mouse. Tab and Shift+Tab walk through the controls, also when the
+toolbar is hidden, and Enter or Space presses the focused one.
+
+| Where | Keys | What happens |
+| --- | --- | --- |
+| Compact | Arrows | Move the Overlay 10 pixels, or 50 with Shift |
+| Compact | `+` (or `=`) and `-` | Make the Overlay 10 pixels larger or smaller |
+| Camera framing | Arrows | Pan the camera picture, in larger steps with Shift |
+| Camera framing | `+` and `-`, `0` | Zoom in and out, and reset the framing |
+| Settings | Arrows, Home, End | Change the focused slider |
+| Scenes | Arrows, Enter or Space | Pick a Scene and apply it |
+| Scenes | Alt+arrows, F2, Delete, Ctrl/Cmd+Z | Reorder, rename, delete, and undo the delete |
+| Settings lists | Enter or Space, arrows, Enter | Open the list, choose, and pick the option |
+| Settings switches | Space or Enter | Turn the option on or off |
+| Guide | Tab, Enter | Walk through Back, Next and Skip, and press one. Escape ends the guide |
+| Anywhere | Escape | Close the innermost open layer. Full screen closes last |
+| Any app | Ctrl/Cmd+Shift with C, H, F, P or 1 to 6 | Controls, show or hide, Full screen, next Scene, a Scene by number |
+
+Full screen has no move or resize keys. Opening settings with the keyboard puts focus on the Camera
+tab, and closing them puts it back on the control that opened them.
+
+The guide opens by itself on the first start, with focus on Next. Later it opens from "Help &
+onboarding" in the tray menu. It has no shortcut of its own.
+
+Screen readers hear one short message for a new position, size, zoom or framing, for Full screen on
+and off, for showing the camera again, and for camera, Prompter and Scene changes. While a key is
+held down, only the last value is read. Hiding the camera is not announced, because the message
+lives in the window that disappears (ADR 0049).
+
 CI produces a Windows per-user NSIS installer and a single-file Portable executable, and Mac DMG
 and ZIP downloads for both ARM and Intel, with a separate identity from 0.9.0. Installation and
 uninstallation do not remove 0.9.0 or either settings folder. These test builds publish nothing; a
@@ -88,6 +121,8 @@ the native device's stable id afterwards.
 - `app/`: the GPUI app: the bubble (`overlay.rs`), the camera (`camera.rs`), the tray, Preferences
   on disk, and the Windows and macOS window fixes (`win32_overlay.rs`, `mac_overlay.rs`).
 - `scripts/verify-windows.ps1`, `scripts/verify-macos.swift`: real-desktop checks the CI jobs run.
+- `scripts/verify-macos-retry.sh`: repeats the Mac check when the late Full screen toolbar (KG-21 in
+  `docs/known-gaps.md`) is its only failure, at most three tries.
 
 ## Checks
 

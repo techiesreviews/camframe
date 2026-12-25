@@ -360,6 +360,23 @@ try {
     if ($afterSpace.B -lt 80) { $failures += 'Space did not close Camera controls exactly once' }
     $keyboardBmp.Dispose()
 
+    # Real keys move and resize the Overlay, and the opposite keys bring it back.
+    Refresh-Rect
+    $keyStart = @($rect.Left, $rect.Top, ($rect.Right - $rect.Left))
+    foreach ($step in @(
+            @('{RIGHT}{DOWN}', 10, 10, 0, 'The arrow keys did not move the Overlay by 10 pixels'),
+            @('{LEFT}{UP}', 0, 0, 0, 'The opposite arrow keys did not bring the Overlay back'),
+            @('=', $null, $null, 10, 'The plus key did not make the Overlay 10 pixels larger'),
+            @('-', 0, 0, 0, 'The minus key did not bring the old size back'))) {
+        [System.Windows.Forms.SendKeys]::SendWait($step[0])
+        Start-Sleep -Milliseconds 350
+        Refresh-Rect
+        $now = @(($rect.Left - $keyStart[0]), ($rect.Top - $keyStart[1]), ($rect.Right - $rect.Left - $keyStart[2]))
+        if ($now[2] -ne $step[3] -or ($null -ne $step[1] -and ($now[0] -ne $step[1] -or $now[1] -ne $step[2]))) {
+            $failures += "$($step[4]): moved $($now[0]), $($now[1]), grew $($now[2])"
+        }
+    }
+
     # Full screen must work from the real toolbar and cover the display, then Escape restores
     # the exact compact bounds. Earlier checks exercised neither path.
     Refresh-Rect
@@ -412,6 +429,20 @@ try {
     if (-not $prefsText.StartsWith("{`n  `"schemaVersion`": 15,")) { $failures += "Preferences missing or not in 0.9.0's layout: $prefsFile" }
     if ($prefsText -notmatch '"shape": "rounded"') { $failures += "Preferences did not save the last shape" }
     if ($prefsText -match '"position": \{') { $failures += "Preferences saved a place although --position pinned it" }
+
+    # One CamFrame at a time (ADR 0050): started again while the camera is hidden, the running copy
+    # shows it and the new one ends.
+    [System.Windows.Forms.SendKeys]::SendWait('^+h')
+    for ($i = 0; $i -lt 60 -and [Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 50 }
+    if ([Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -ne [IntPtr]::Zero) { $failures += 'Ctrl+Shift+H did not hide the camera' }
+    $secondProc = Start-Process -FilePath $ExePath -ArgumentList @('--demo-pattern', '--settings-dir', $settingsDir) -PassThru
+    [void]$secondProc.Handle # without this PowerShell loses the exit code
+    if (-not $secondProc.WaitForExit(6000)) {
+        $failures += 'A second CamFrame kept running beside the first'
+        Stop-Process -Id $secondProc.Id -Force -ErrorAction SilentlyContinue
+    } elseif ($secondProc.ExitCode -ne 0) { $failures += "The second CamFrame ended with code $($secondProc.ExitCode)" }
+    for ($i = 0; $i -lt 60 -and [Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 50 }
+    if ([Win32Verify]::FindVisibleWindowByPid($rustProc.Id) -eq [IntPtr]::Zero) { $failures += 'Starting CamFrame again did not show the hidden camera' }
 
     # Stop Rust process
     if (-not $rustProc.HasExited) {

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { watch } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { createServer, request as httpRequest } from 'node:http'
@@ -164,6 +167,60 @@ function portFree(port) {
     probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)))
   })
 }
+
+test('real Electron: starting CamFrame again shows the running one and leaves its Preferences alone', async () => {
+  const userDataDirectory = await mkdtemp(join(tmpdir(), 'camframe-electron-smoke-'))
+  const file = join(userDataDirectory, 'preferences.json')
+  let application
+  let second
+  let watcher
+
+  try {
+    await writeFile(file, JSON.stringify({ schemaVersion: 14, completedOnboardingVersion: 1, size: 333, presets: [] }))
+    application = await launchCamFrame(userDataDirectory)
+    const page = await application.firstWindow()
+    await page.waitForFunction(() => document.querySelector('#overlay'))
+    const visible = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())
+    await page.evaluate(() => window.camFrame.updateState({ overlayVisible: false }))
+    const until = async (wanted) => {
+      const deadline = Date.now() + 5000
+      while (await visible() !== wanted && Date.now() < deadline) await page.waitForTimeout(50) // the main process holds this state; no page event tells it
+      assert.equal(await visible(), wanted)
+    }
+    await until(false)
+
+    const environment = { ...process.env, CAMFRAME_E2E: '1', CAMFRAME_E2E_USER_DATA_DIR: userDataDirectory }
+    delete environment.ELECTRON_RUN_AS_NODE
+    // Every save names its temporary file by process, so a save by the second copy shows here.
+    const touched = new Set()
+    watcher = watch(userDataDirectory, (_, name) => touched.add(name))
+    second = spawn(electronExecutable, ['.'], { cwd: projectRoot, env: environment, stdio: 'ignore' })
+    const [code] = await once(second, 'exit', { signal: AbortSignal.timeout(20_000) })
+    assert.equal(code, 0)
+
+    await until(true)
+    const readSaved = async () => JSON.parse(await readFile(file, 'utf8'))
+    const savedBy = Date.now() + 5000
+    let saved = await readSaved()
+    while (saved.overlayVisible !== true && Date.now() < savedBy) {
+      await page.waitForTimeout(50) // the save is a file on disk; no page event tells it
+      saved = await readSaved()
+    }
+    assert.equal(saved.size, 333)
+    assert.equal(saved.overlayVisible, true)
+    const saves = [...touched].filter((name) => name?.startsWith('preferences.json.'))
+    assert.ok(saves.length > 0, 'the running copy saves that its camera shows')
+    assert.deepEqual(saves.filter((name) => name.includes(`.${second.pid}-`)), [], 'the second copy saves nothing')
+  } finally {
+    watcher?.close()
+    if (second && second.exitCode === null) second.kill()
+    await application?.close()
+    const expectedPrefix = `${resolve(tmpdir())}${sep}`
+    if (resolve(userDataDirectory).startsWith(expectedPrefix)) {
+      await rm(userDataDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })
+    }
+  }
+})
 
 test('real Electron: Prompter link cues switch Full screen, spots, and Scenes', async () => {
   assert.ok(
