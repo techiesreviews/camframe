@@ -804,6 +804,43 @@ test('a camera that is busy at the start is tried again until the other app lets
   assert.equal(timers.waiting(), 0)
 })
 
+test('a busy default camera is tried again as the default, with the quality chosen meanwhile', async () => {
+  let busy = true
+  const { session, requests, events, video, timers } = harness({
+    respond: () => {
+      if (busy) throw namedError('NotReadableError')
+      return fakeStream('default-cam')
+    },
+  })
+  await session.update(camera('', '720p'))
+  await session.update(camera('', '1080p'))
+  busy = false
+  await timers.tick()
+
+  assert.deepEqual(requests, [
+    cameraConstraintsFor('', { resolution: '720p' }),
+    cameraConstraintsFor('', { resolution: '1080p' }),
+  ])
+  assert.equal(video.srcObject.track.deviceId, 'default-cam')
+  assert.deepEqual(video.srcObject.track.applied, [])
+  assert.equal(events.missing, 0)
+})
+
+test('a camera that drops out before its video plays keeps its message', async () => {
+  const playing = deferred()
+  const { session, video, events, timers } = harness()
+  video.play = () => playing.promise
+  const starting = session.update(camera('cam'))
+  await settle()
+  video.srcObject.track.dropOut()
+  playing.resolve()
+  await starting
+
+  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  assert.equal(events.devices.length, 0)
+  assert.equal(timers.waiting(), 1)
+})
+
 test('a busy camera that is unplugged while CamFrame waits is not replaced by the default camera', async () => {
   let failure = 'NotReadableError'
   const { session, events, timers } = harness({

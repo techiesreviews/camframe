@@ -521,7 +521,8 @@ function renderDevices({ cameras, selectedDeviceId, error }) {
 
   cameraSelect.disabled = false
   for (const camera of cameras) cameraSelect.add(new Option(camera.label, camera.deviceId))
-  if (selectedDeviceId) cameraSelect.value = selectedDeviceId
+  // Without a running camera none is selected, so choosing any of them is a change.
+  cameraSelect.value = selectedDeviceId ?? ''
 }
 
 const cameraSession = createCameraSession({
