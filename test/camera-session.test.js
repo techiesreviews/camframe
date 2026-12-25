@@ -783,6 +783,55 @@ test('a camera that drops out while it starts is waited for and never shown', as
   assert.equal(events.status.at(-1), undefined)
 })
 
+test('a default camera whose video fails to play is tried again itself, not the new default', async () => {
+  let systemDefault = 'capture-card'
+  const { session, requests, events, video, timers } = harness({
+    respond: (constraints) => fakeStream(requestedCamera(constraints) ?? systemDefault),
+  })
+  const { play } = video
+  video.play = async () => {
+    throw namedError('AbortError')
+  }
+  await session.update(camera(''))
+  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  systemDefault = 'laptop-webcam'
+  video.play = play
+  await timers.tick()
+
+  assert.equal(requestedCamera(requests.at(-1)), 'capture-card')
+  assert.equal(video.srcObject.track.deviceId, 'capture-card')
+  assert.equal(events.status.at(-1), undefined)
+})
+
+test('a camera that arrives without a live picture is never shown and is tried again', async () => {
+  const ended = fakeStream('cam')
+  ended.track.readyState = 'ended'
+  const empty = { getTracks: () => [], getVideoTracks: () => [] }
+  for (const dead of [ended, empty]) {
+    const { session, video, events, timers } = harness({
+      respond: (constraints, attempt) => (attempt === 1 ? dead : fakeStream('cam')),
+    })
+    await session.update(camera('cam'))
+    assert.equal(video.srcObject, null)
+    assert.deepEqual(events.status, [STARTING_CAMERA_MESSAGE, FAILED_MESSAGE])
+
+    await timers.tick()
+    assert.equal(video.srcObject.track.deviceId, 'cam')
+    assert.equal(events.status.at(-1), undefined)
+    assert.equal(timers.waiting(), 0)
+  }
+})
+
+test('naming the running default camera and turning blur on in one step attaches the halo', async () => {
+  const { session, requests, video, effectVideo } = harness()
+  await session.update(camera('', '720p', 'none'))
+  await session.update(camera('default-cam', '720p', 'blur'))
+
+  assert.equal(requests.length, 1)
+  assert.equal(effectVideo.srcObject, video.srcObject)
+  assert.equal(effectVideo.playing, true)
+})
+
 test('a camera that is busy at the start is tried again until the other app lets go', async () => {
   let busy = true
   const { session, requests, events, video, timers } = harness({
