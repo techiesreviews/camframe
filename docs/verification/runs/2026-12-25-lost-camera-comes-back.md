@@ -12,7 +12,7 @@
 1. A camera that drops out no longer leaves its last picture on screen. The camera message shows at once, and the same camera is opened again when it returns.
 2. A camera that is busy at the start is tried again every second until the other app lets go.
 3. An older start that ends late no longer clears the message of a newer one.
-4. While a camera is gone, the camera list shows no camera as chosen, so the only other one can be picked.
+4. Once a lost camera is gone from the camera list, no camera shows as chosen, so the only other one can be picked.
 
 ## Automated checks
 
