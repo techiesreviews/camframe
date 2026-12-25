@@ -141,6 +141,7 @@ test('real Electron: a camera that drops out shows a message and comes back by i
   try {
     application = await launchCamFrame(userDataDirectory)
     const page = await application.firstWindow()
+    page.setDefaultTimeout(5_000)
     const cameraId = () => page.evaluate(() => {
       const video = document.querySelector('#camera')
       if (!document.querySelector('#camera-state').hidden || !video.videoWidth) return null
@@ -148,8 +149,6 @@ test('real Electron: a camera that drops out shows a message and comes back by i
     })
     const waitForPicture = () => page.waitForFunction(
       () => document.querySelector('#camera-state').hidden && document.querySelector('#camera').videoWidth > 0,
-      undefined,
-      { timeout: 10_000 },
     )
     await page.locator('#onboarding-skip').click()
     await waitForPicture()
@@ -173,7 +172,7 @@ test('real Electron: a camera that drops out shows a message and comes back by i
     })
     assert.equal(ended, true, `no video capture process in ${JSON.stringify(ended)}`)
 
-    await page.waitForFunction(() => window.cameraMessages.length > 0, undefined, { timeout: 10_000 })
+    await page.waitForFunction(() => window.cameraMessages.length > 0)
     await captureOverlay(application, '05-camera-lost.png')
     await waitForPicture()
     const messages = await page.evaluate(() => window.cameraMessages)
@@ -181,6 +180,29 @@ test('real Electron: a camera that drops out shows a message and comes back by i
     assert.equal(messages.at(-1).message, null)
     assert.equal(await cameraId(), before)
     await captureOverlay(application, '06-camera-back.png')
+
+    // While a camera is gone, the only other one must not look chosen already: choosing it would do nothing.
+    await page.evaluate((lost) => {
+      const devices = navigator.mediaDevices
+      const open = devices.getUserMedia.bind(devices)
+      devices.enumerateDevices = async () => [{ kind: 'videoinput', deviceId: 'other', label: 'Other camera' }]
+      devices.getUserMedia = async (constraints) => {
+        if (constraints.video.deviceId?.exact !== 'other') throw new DOMException('gone', 'NotFoundError')
+        return open({ ...constraints, video: { ...constraints.video, deviceId: { exact: lost } } })
+      }
+      document.querySelector('#camera').srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended'))
+      devices.dispatchEvent(new Event('devicechange'))
+    }, before)
+    await page.waitForFunction(
+      () => document.querySelector('#overlay-camera-select').options[0]?.value === 'other',
+    )
+    assert.equal(await page.evaluate(() => document.querySelector('#overlay-camera-select').selectedIndex), -1)
+    assert.equal(await page.evaluate(() => document.querySelector('#camera-state').hidden), false)
+    // The toolbar hides without a pointer over it, so a real click would miss it.
+    await page.locator('#controls-button').dispatchEvent('click')
+    await page.locator('#overlay-camera-select').selectOption('other')
+    await waitForPicture()
+    assert.equal((await page.evaluate(() => window.camFrame.getState())).cameraId, 'other')
   } finally {
     await application?.close().catch(() => {}) // Safe to drop: the test already has its result.
     const expectedPrefix = `${resolve(tmpdir())}${sep}camframe-electron-smoke-`
