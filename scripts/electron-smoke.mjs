@@ -182,7 +182,7 @@ test('real Electron: a camera that drops out shows a message and comes back by i
     assert.equal(await cameraId(), before)
     await captureOverlay(application, '06-camera-back.png')
   } finally {
-    await application?.close().catch(() => {})
+    await application?.close().catch(() => {}) // Safe to drop: the test already has its result.
     const expectedPrefix = `${resolve(tmpdir())}${sep}camframe-electron-smoke-`
     if (resolve(userDataDirectory).startsWith(expectedPrefix)) {
       await rm(userDataDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })
