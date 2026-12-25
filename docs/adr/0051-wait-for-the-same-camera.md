@@ -12,7 +12,8 @@ worse than no picture.
 
 ## Decision
 
-- When the camera's track ends, the picture goes and the camera message shows at once.
+- When the camera's track ends, the picture goes and a message says at once
+  that the camera was disconnected and will show again when it is back.
 - CamFrame tries the same camera again one second after each failure, until it opens, another camera
   is chosen or CamFrame quits. CamFrame Rust waits one second too.
 - It never changes to another camera by itself. For "Default camera" it waits for the device that was

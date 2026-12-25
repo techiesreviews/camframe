@@ -2,6 +2,8 @@ import { cameraConstraintsFor, cameraTrackConstraintsFor } from './cameras.js'
 
 export const DEFAULT_CAMERA_LABEL = 'Default camera'
 export const STARTING_CAMERA_MESSAGE = 'Starting camera.'
+const CAMERA_FAILED_MESSAGE = 'CamFrame could not start this camera.'
+const CAMERA_LOST_MESSAGE = 'Your camera was disconnected. CamFrame will show it again when it is back.'
 const CAMERA_RETRY_DELAY_MS = 1000
 
 const systemTimers = {
@@ -20,7 +22,7 @@ export function cameraErrorMessage(error, platform) {
     return 'Camera access is blocked. Allow CamFrame to use the camera in system privacy settings.'
   }
   if (error?.name === 'NotReadableError') return 'This camera is already in use by another app.'
-  return 'CamFrame could not start this camera.'
+  return CAMERA_FAILED_MESSAGE
 }
 
 function cameraOptionsFrom(devices = []) {
@@ -80,6 +82,8 @@ export function createCameraSession({
   // The camera that failed or dropped out and is waited for. For a lost "Default camera" this is the
   // device that was running, since the default may be another device by now.
   let awaitedCameraId
+  // The awaited camera was running and dropped out, until its picture is back.
+  let cameraLost = false
   let retryTimer
   let shownStatus
 
@@ -109,7 +113,8 @@ export function createCameraSession({
       awaitedCameraId = cameraId
       retryTimer = timers.setTimeout(() => open(cameraId), CAMERA_RETRY_DELAY_MS)
     }
-    setStatus(cameraErrorMessage(error, platform))
+    const message = cameraErrorMessage(error, platform)
+    setStatus(cameraLost && message === CAMERA_FAILED_MESSAGE ? CAMERA_LOST_MESSAGE : message)
     onSettled()
   }
 
@@ -118,6 +123,7 @@ export function createCameraSession({
     track?.addEventListener('ended', () => {
       if (stream !== activeStream && stream !== startingStream) return
       startRequest++
+      if (stream === activeStream) cameraLost = true
       cameraFailed(deviceId)
     })
   }
@@ -177,7 +183,8 @@ export function createCameraSession({
     try {
       return await mediaDevices.getUserMedia(cameraConstraintsFor(cameraId, { resolution }))
     } catch (error) {
-      if (error.name !== 'OverconstrainedError' || !isCurrent()) throw error
+      // A slower frame rate does not help when the camera itself is not there.
+      if (error.name !== 'OverconstrainedError' || error.constraint === 'deviceId' || !isCurrent()) throw error
       return mediaDevices.getUserMedia(
         cameraConstraintsFor(cameraId, { allowSlowerFrameRate: true, resolution }),
       )
@@ -201,8 +208,12 @@ export function createCameraSession({
       return
     }
 
-    if (cameraId !== awaitedCameraId) awaitedCameraId = undefined
-    setStatus(STARTING_CAMERA_MESSAGE)
+    // Naming the camera that is waited for keeps its message.
+    if (cameraId !== awaitedCameraId) {
+      awaitedCameraId = undefined
+      cameraLost = false
+      setStatus(STARTING_CAMERA_MESSAGE)
+    }
     await open(cameraId)
   }
 
@@ -269,6 +280,7 @@ export function createCameraSession({
       if (!isCurrent()) return
       await refreshDevices()
       if (!isCurrent()) return
+      cameraLost = false
       setStatus(undefined)
       onSettled()
     } catch (error) {

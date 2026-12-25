@@ -146,13 +146,13 @@ The camera session in `camera-session.js` owns this flow behind `update({cameraI
 
 1. The session computes constraints from camera ID and the single Camera quality resolution setting.
 2. `getUserMedia()` requests one video stream and no audio.
-3. `OverconstrainedError` retries with no 30 fps minimum.
+3. `OverconstrainedError` retries with no 30 fps minimum, except when its constraint is `deviceId`: that camera is not connected.
 4. A stale async result is stopped instead of installed.
 5. The primary `<video>` receives the stream and begins playback. The track receives `contentHint = 'motion'` where supported.
 6. Progressive blur conditionally attaches the same stream to the second video; other effects detach and pause it.
 7. Enumeration after capture obtains permission-revealed labels and reports normalized device options for the Overlay to render. A selected camera that is missing at its first start falls back to the default camera.
 8. After every wait the session checks that this start is still the current one, so an older start never changes the status or the videos.
-9. A track that reports `ended` (never fired for the session's own `stop()`), a stream without a live video track, or a start that fails, releases the stream, shows the camera message and opens the same device again one second after each failure, with no fallback to another camera. A camera switch, `stop()` or `NotAllowedError` ends the retries; a retry that fails the same way reports no new status.
+9. A track that reports `ended` (never fired for the session's own `stop()`), a stream without a live video track, or a start that fails, releases the stream, shows the camera message and opens the same device again one second after each failure, with no fallback to another camera. A camera switch, `stop()` or `NotAllowedError` ends the retries; a retry that fails the same way reports no new status. A camera that was running keeps the "disconnected" message where the general failure message would show.
 
 The states and moves are in [`state-machines.md`](state-machines.md).
 

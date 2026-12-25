@@ -175,10 +175,16 @@ test('real Electron: a camera that drops out shows a message and comes back by i
     await captureOverlay(application, '05-camera-lost.png')
     await waitForPicture()
     const messages = await page.evaluate(() => window.cameraMessages)
-    assert.deepEqual(messages[0], { message: 'CamFrame could not start this camera.', picture: false })
+    assert.deepEqual(messages[0], { message: 'Your camera was disconnected. CamFrame will show it again when it is back.', picture: false })
+    assert.ok(messages.every(({ message }) => message === null || message === messages[0].message), JSON.stringify(messages))
     assert.equal(messages.at(-1).message, null)
     assert.equal(await cameraId(), before)
     await captureOverlay(application, '06-camera-back.png')
+
+    // A camera that is not connected fails on its id, so CamFrame asks for it only once.
+    assert.equal(await page.evaluate(() => navigator.mediaDevices
+      .getUserMedia({ video: { deviceId: { exact: 'not-connected' }, frameRate: { min: 30 } } })
+      .catch((error) => error.constraint)), 'deviceId')
 
     // While a camera is gone, the only other one must not look chosen already: choosing it would do nothing.
     await page.evaluate((lost) => {
