@@ -39,10 +39,45 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
+// Runs nothing by itself: `tick()` lets the one waiting timer go off, `delays` holds every wait asked for.
+function fakeTimers() {
+  const waiting = new Map()
+  const timers = {
+    delays: [],
+    setTimeout(callback, ms) {
+      const id = timers.delays.push(ms)
+      waiting.set(id, callback)
+      return id
+    },
+    clearTimeout: (id) => waiting.delete(id),
+    waiting: () => waiting.size,
+    async tick() {
+      assert.equal(waiting.size, 1, 'exactly one retry waits')
+      const [[id, callback]] = waiting
+      waiting.delete(id)
+      callback()
+      await settle()
+    },
+  }
+  return timers
+}
+
+// One macrotask lets every promise step finish.
+const settle = () => new Promise((resolve) => setImmediate(resolve))
+
 function fakeTrack(deviceId) {
+  const endedListeners = []
   const track = {
     deviceId,
     readyState: 'live',
+    addEventListener: (type, listener) => {
+      if (type === 'ended') endedListeners.push(listener)
+    },
+    // The cable or capture card drops out. As in a browser, stop() never reports this event.
+    dropOut() {
+      track.readyState = 'ended'
+      endedListeners.forEach((listener) => listener())
+    },
     contentHint: '',
     applied: [],
     stopped: false,
@@ -93,17 +128,19 @@ function harness({ respond, devices = [], platform = 'win32' } = {}) {
   }
   const video = fakeVideo()
   const effectVideo = fakeVideo()
+  const timers = fakeTimers()
   const session = createCameraSession({
     mediaDevices,
     video,
     effectVideo,
     platform,
+    timers,
     onStatus: (message) => events.status.push(message),
     onSettled: () => events.settled++,
     onDevices: (report) => events.devices.push(report),
     onSelectedCameraMissing: () => events.missing++,
   })
-  return { session, requests, events, video, effectVideo, mediaDevices }
+  return { session, requests, events, video, effectVideo, mediaDevices, timers }
 }
 
 const camera = (cameraId = '', resolution = '720p', effect = 'none') => ({ cameraId, resolution, effect })
@@ -645,6 +682,274 @@ test('only the newest device scan is reported', async () => {
 
   assert.equal(events.devices.length, 1)
   assert.equal(events.devices[0].cameras[0].deviceId, 'new')
+})
+
+const requestedCamera = (constraints) => constraints.video.deviceId?.exact
+const FAILED_MESSAGE = 'CamFrame could not start this camera.'
+const IN_USE_MESSAGE = 'This camera is already in use by another app.'
+
+test('a camera that drops out leaves no frozen picture, shows a message and comes back by itself', async () => {
+  let plugged = true
+  const { session, requests, events, video, effectVideo, timers } = harness({
+    respond: (constraints) => {
+      if (!plugged) throw namedError('OverconstrainedError')
+      return fakeStream('cam-link')
+    },
+  })
+  await session.update(camera('cam-link', '1080p', 'blur'))
+  const { track } = video.srcObject
+  plugged = false
+  track.dropOut()
+
+  assert.equal(video.srcObject, null)
+  assert.equal(effectVideo.srcObject, null)
+  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+
+  // Still gone: it keeps waiting once a second, and says nothing new to a screen reader.
+  const said = events.status.length
+  await timers.tick()
+  await timers.tick()
+  assert.equal(events.status.length, said)
+  assert.equal(events.missing, 0)
+
+  plugged = true
+  await timers.tick()
+  assert.equal(video.srcObject.track.deviceId, 'cam-link')
+  assert.equal(video.playing, true)
+  assert.equal(effectVideo.srcObject, video.srcObject)
+  assert.equal(events.status.at(-1), undefined)
+  assert.equal(timers.waiting(), 0)
+  assert.deepEqual([...new Set(timers.delays)], [1000])
+  assert.deepEqual([...new Set(requests.map(requestedCamera))], ['cam-link'])
+  assert.deepEqual(requests.at(-1), cameraConstraintsFor('cam-link', { resolution: '1080p' }))
+})
+
+test('a default camera that drops out is waited for by its own id, never replaced by another camera', async () => {
+  let plugged = true
+  const { session, requests, events, video, timers } = harness({
+    respond: (constraints) => {
+      const wanted = requestedCamera(constraints)
+      if (plugged) return fakeStream('capture-card')
+      if (wanted === 'capture-card') throw namedError('NotFoundError')
+      return fakeStream('laptop-webcam')
+    },
+  })
+  await session.update(camera(''))
+  plugged = false
+  video.srcObject.track.dropOut()
+  await timers.tick()
+
+  assert.equal(requestedCamera(requests.at(-1)), 'capture-card')
+  assert.equal(video.srcObject, null)
+
+  // Naming the camera that is waited for (a Scene can) keeps waiting for it too.
+  await session.update(camera('capture-card'))
+  assert.equal(events.missing, 0)
+  assert.equal(video.srcObject, null)
+
+  plugged = true
+  await timers.tick()
+  assert.equal(video.srcObject.track.deviceId, 'capture-card')
+
+  // Back on "Default camera", a second drop-out is handled like the first.
+  video.srcObject.track.dropOut()
+  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  await timers.tick()
+  assert.equal(requestedCamera(requests.at(-1)), 'capture-card')
+  assert.equal(events.status.at(-1), undefined)
+})
+
+test('a camera that drops out while it starts is waited for and never shown', async () => {
+  const applying = deferred()
+  const opening = deferred()
+  const { session, video, events, timers } = harness({
+    respond: (constraints, attempt) => (attempt === 1 ? opening.promise : fakeStream('cam')),
+  })
+  const starting = session.update(camera('cam', '720p'))
+  session.update(camera('cam', '2160p'))
+  const stream = fakeStream('cam')
+  stream.track.applyConstraints = () => applying.promise
+  opening.resolve(stream)
+  await settle()
+  stream.track.dropOut()
+  applying.resolve()
+  await starting
+
+  assert.equal(video.srcObject, null)
+  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  await timers.tick()
+  assert.notEqual(video.srcObject, stream)
+  assert.equal(video.srcObject.track.deviceId, 'cam')
+  assert.equal(events.status.at(-1), undefined)
+})
+
+test('a camera that is busy at the start is tried again until the other app lets go', async () => {
+  let busy = true
+  const { session, requests, events, video, timers } = harness({
+    respond: () => {
+      if (busy) throw namedError('NotReadableError')
+      return fakeStream('cam')
+    },
+  })
+  await session.update(camera('cam'))
+  assert.equal(events.status.at(-1), IN_USE_MESSAGE)
+  await timers.tick()
+  assert.deepEqual(events.status, [STARTING_CAMERA_MESSAGE, IN_USE_MESSAGE])
+
+  busy = false
+  await timers.tick()
+  assert.equal(video.srcObject.track.deviceId, 'cam')
+  assert.equal(events.status.at(-1), undefined)
+  assert.equal(requests.length, 3)
+  assert.equal(timers.waiting(), 0)
+})
+
+test('a busy camera that is unplugged while CamFrame waits is not replaced by the default camera', async () => {
+  let failure = 'NotReadableError'
+  const { session, events, timers } = harness({
+    respond: () => {
+      throw namedError(failure)
+    },
+  })
+  await session.update(camera('cam'))
+  failure = 'NotFoundError'
+  await timers.tick()
+
+  assert.equal(events.missing, 0)
+  assert.equal(events.status.at(-1), FAILED_MESSAGE)
+  assert.equal(timers.waiting(), 1)
+})
+
+test('a refused camera permission is never asked for again by a timer', async () => {
+  let failure = 'NotAllowedError'
+  const { session, video, events, timers } = harness({
+    respond: () => {
+      if (failure) throw namedError(failure)
+      return fakeStream('cam')
+    },
+  })
+  await session.update(camera('cam'))
+  assert.equal(timers.waiting(), 0)
+
+  // Permission taken away while the camera is gone ends the retries too.
+  failure = undefined
+  await session.update(camera('other'))
+  video.srcObject.track.dropOut()
+  failure = 'NotAllowedError'
+  await timers.tick()
+  assert.match(events.status.at(-1), /Camera access is blocked/)
+  assert.equal(timers.waiting(), 0)
+})
+
+test('a camera switch or quitting ends the wait for the old camera', async () => {
+  const { session, requests, video, timers } = harness({
+    respond: (constraints) => {
+      if (requestedCamera(constraints) === 'busy') throw namedError('NotReadableError')
+      return fakeStream(requestedCamera(constraints))
+    },
+  })
+  await session.update(camera('busy'))
+  assert.equal(timers.waiting(), 1)
+  await session.update(camera('free'))
+  assert.equal(timers.waiting(), 0)
+  assert.equal(video.srcObject.track.deviceId, 'free')
+
+  await session.update(camera('busy'))
+  assert.equal(timers.waiting(), 1)
+  session.stop()
+  assert.equal(timers.waiting(), 0)
+  assert.equal(requests.length, 3)
+})
+
+test('quitting while a retry is opening the camera shows nothing and waits for nothing', async () => {
+  const opening = deferred()
+  const { session, video, timers } = harness({
+    respond: (constraints, attempt) => {
+      if (attempt === 1) throw namedError('NotReadableError')
+      return opening.promise
+    },
+  })
+  await session.update(camera('cam'))
+  await timers.tick()
+  session.stop()
+  const late = fakeStream('cam')
+  opening.resolve(late)
+  await settle()
+
+  assert.equal(late.track.stopped, true)
+  assert.equal(video.srcObject, null)
+  assert.equal(timers.waiting(), 0)
+})
+
+test('an old camera that reports its end late changes nothing', async () => {
+  const { session, video, events, timers } = harness()
+  await session.update(camera('old'))
+  const old = video.srcObject.track
+  await session.update(camera('new'))
+  const shown = video.srcObject
+  const said = events.status.length
+  old.dropOut()
+
+  assert.equal(video.srcObject, shown)
+  assert.equal(events.status.length, said)
+  assert.equal(timers.waiting(), 0)
+
+  session.stop()
+  shown.track.dropOut()
+  assert.equal(events.status.length, said)
+  assert.equal(timers.waiting(), 0)
+})
+
+test('an older device scan that ends late never clears the message of a newer failure', async () => {
+  const scan = deferred()
+  const { session, events, mediaDevices } = harness({
+    respond: (constraints) => {
+      if (requestedCamera(constraints) === 'busy') throw namedError('NotReadableError')
+      return fakeStream('first')
+    },
+  })
+  mediaDevices.enumerateDevices = () => scan.promise
+  const first = session.update(camera('first'))
+  await settle()
+  await session.update(camera('busy'))
+  assert.equal(events.status.at(-1), IN_USE_MESSAGE)
+  scan.resolve([])
+  await first
+
+  assert.equal(events.status.at(-1), IN_USE_MESSAGE)
+  assert.equal(events.settled, 1)
+})
+
+test('a camera replaced while its video starts playing never clears the newer message', async () => {
+  const playing = deferred()
+  const { session, events, video } = harness({
+    respond: (constraints) => {
+      if (requestedCamera(constraints) === 'busy') throw namedError('NotReadableError')
+      return fakeStream('first')
+    },
+  })
+  video.play = () => playing.promise
+  const first = session.update(camera('first'))
+  await settle()
+  await session.update(camera('busy'))
+  playing.resolve()
+  await first
+
+  assert.equal(events.status.at(-1), IN_USE_MESSAGE)
+  assert.equal(events.devices.length, 0)
+})
+
+test('a camera replaced after its first refusal is not opened a second time', async () => {
+  const refusal = deferred()
+  const { session, requests } = harness({
+    respond: (constraints, attempt) => (attempt === 1 ? refusal.promise : fakeStream('second')),
+  })
+  const first = session.update(camera('first'))
+  await session.update(camera('second'))
+  refusal.reject(namedError('OverconstrainedError'))
+  await first
+
+  assert.deepEqual(requests.map(requestedCamera), ['first', 'second'])
 })
 
 test('stopping ends every track and detaches the halo', async () => {

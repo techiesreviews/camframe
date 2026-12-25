@@ -2,6 +2,12 @@ import { cameraConstraintsFor, cameraTrackConstraintsFor } from './cameras.js'
 
 export const DEFAULT_CAMERA_LABEL = 'Default camera'
 export const STARTING_CAMERA_MESSAGE = 'Starting camera.'
+const CAMERA_RETRY_DELAY_MS = 1000
+
+const systemTimers = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (timer) => clearTimeout(timer),
+}
 
 export function cameraErrorMessage(error, platform) {
   if (error?.name === 'NotAllowedError') {
@@ -40,6 +46,10 @@ function stopTracks(stream) {
 // differs from the one it runs at, and a quality chosen while the camera starts is applied before
 // the camera is shown.
 //
+// A camera that drops out or cannot start is tried again every second until it shows, another camera
+// is chosen or CamFrame quits. Only that same camera is tried: another one could put the wrong
+// picture in a recording. A refused permission is not retried. States: docs/state-machines.md.
+//
 // `mediaDevices` is `navigator.mediaDevices` (or a fake). Without it the session runs as the
 // browser QA preview: it reports a working camera and never scans devices.
 export function createCameraSession({
@@ -51,6 +61,7 @@ export function createCameraSession({
   onSettled = () => {},
   onDevices = () => {},
   onSelectedCameraMissing = () => {},
+  timers = systemTimers,
 }) {
   let current
   let activeStream
@@ -66,9 +77,51 @@ export function createCameraSession({
   let qualityUpdates = Promise.resolve()
   // Bumped at every camera start: operations queued on an older chain do nothing.
   let qualityChain = 0
+  // The camera that failed or dropped out and is waited for. For a lost "Default camera" this is the
+  // device that was running, since the default may be another device by now.
+  let awaitedCameraId
+  let retryTimer
+  let shownStatus
 
   const activeTrack = () => activeStream?.getVideoTracks()[0]
   const activeDeviceId = () => activeTrack()?.getSettings().deviceId
+
+  // Retries that fail the same way report nothing new, so a screen reader does not repeat it.
+  function setStatus(message) {
+    if (message === shownStatus) return
+    shownStatus = message
+    onStatus(message)
+  }
+
+  function releaseCamera() {
+    stopTracks(startingStream)
+    stopTracks(activeStream)
+    startingStream = undefined
+    activeStream = undefined
+    activeCameraId = undefined
+    video.srcObject = null
+    effectVideo.srcObject = null
+  }
+
+  function cameraFailed(cameraId, error) {
+    releaseCamera()
+    if (error?.name !== 'NotAllowedError') {
+      awaitedCameraId = cameraId
+      retryTimer = timers.setTimeout(() => open(cameraId), CAMERA_RETRY_DELAY_MS)
+    }
+    setStatus(cameraErrorMessage(error, platform))
+    onSettled()
+  }
+
+  function watchForLoss(stream, cameraId) {
+    const [track] = stream.getVideoTracks()
+    const lostCameraId = cameraId || track?.getSettings().deviceId
+    track?.addEventListener('ended', () => {
+      if (stream !== activeStream && stream !== startingStream) return
+      startRequest++
+      cameraFailed(lostCameraId)
+    })
+  }
 
   async function refreshDevices() {
     if (!mediaDevices) return
@@ -121,11 +174,11 @@ export function createCameraSession({
     return qualityUpdates
   }
 
-  async function getStream(cameraId, resolution) {
+  async function getStream(cameraId, resolution, isCurrent) {
     try {
       return await mediaDevices.getUserMedia(cameraConstraintsFor(cameraId, { resolution }))
     } catch (error) {
-      if (error.name !== 'OverconstrainedError') throw error
+      if (error.name !== 'OverconstrainedError' || !isCurrent()) throw error
       return mediaDevices.getUserMedia(
         cameraConstraintsFor(cameraId, { allowSlowerFrameRate: true, resolution }),
       )
@@ -148,10 +201,16 @@ export function createCameraSession({
       return
     }
 
+    if (cameraId !== awaitedCameraId) awaitedCameraId = undefined
+    setStatus(STARTING_CAMERA_MESSAGE)
+    await open(cameraId)
+  }
+
+  async function open(cameraId) {
     const request = ++startRequest
-    onStatus(STARTING_CAMERA_MESSAGE)
-    stopTracks(startingStream)
-    startingStream = undefined
+    const isCurrent = () => request === startRequest
+    timers.clearTimeout(retryTimer)
+    releaseCamera()
     // A switch still pending on the old camera (a stalled driver) must not hold back the new one.
     // Operations queued behind it belong to the old chain and do nothing when they finally run, and
     // the pending one no longer matches the active track, so it changes nothing either.
@@ -159,18 +218,11 @@ export function createCameraSession({
     qualityUpdates = Promise.resolve()
     const refused = new Set()
     refusedResolutions = refused
-    if (activeStream) {
-      stopTracks(activeStream)
-      activeStream = undefined
-      activeCameraId = undefined
-      video.srcObject = null
-      effectVideo.srcObject = null
-    }
 
     try {
       let { resolution } = current
-      const stream = await getStream(cameraId, resolution)
-      if (request !== startRequest) {
+      const stream = await getStream(cameraId, resolution, isCurrent)
+      if (!isCurrent()) {
         stopTracks(stream)
         return
       }
@@ -179,6 +231,7 @@ export function createCameraSession({
       // the new track here, before the stream reaches either video, so the change of mode is never
       // seen; and directly, not through the quality chain, which may still wait on the old camera.
       startingStream = stream
+      watchForLoss(stream, cameraId)
       const pending = () => current.resolution !== resolution && !refused.has(current.resolution)
       while (track?.applyConstraints && pending()) {
         const wanted = current.resolution
@@ -189,7 +242,7 @@ export function createCameraSession({
         } catch (error) {
           failure = error ?? new Error('applyConstraints failed')
         }
-        if (request !== startRequest) {
+        if (!isCurrent()) {
           stopTracks(stream)
           return
         }
@@ -198,25 +251,29 @@ export function createCameraSession({
       }
       startingStream = undefined
       activeStream = stream
-      activeCameraId = cameraId
+      activeCameraId = current.cameraId
       activeResolution = resolution
+      awaitedCameraId = undefined
       // A late quality that failed for another reason gets one more try on the shown camera.
       if (pending()) queueQualityUpdate()
       video.srcObject = stream
       if (track && 'contentHint' in track) track.contentHint = 'motion'
       await video.play()
+      if (!isCurrent()) return
       await syncEffectVideo()
+      if (!isCurrent()) return
       await refreshDevices()
-      onStatus(undefined)
+      if (!isCurrent()) return
+      setStatus(undefined)
       onSettled()
     } catch (error) {
-      if (request !== startRequest) return
-      if (cameraId && (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')) {
+      if (!isCurrent()) return
+      const missing = error.name === 'OverconstrainedError' || error.name === 'NotFoundError'
+      if (cameraId && missing && cameraId !== awaitedCameraId) {
         onSelectedCameraMissing()
         return
       }
-      onStatus(cameraErrorMessage(error, platform))
-      onSettled()
+      cameraFailed(cameraId, error)
     }
   }
 
@@ -236,9 +293,8 @@ export function createCameraSession({
     refreshDevices,
     stop() {
       startRequest++
-      effectVideo.srcObject = null
-      stopTracks(startingStream)
-      stopTracks(activeStream)
+      timers.clearTimeout(retryTimer)
+      releaseCamera()
     },
   }
 }

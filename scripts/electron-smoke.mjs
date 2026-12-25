@@ -133,6 +133,63 @@ test('real Electron exercises the Overlay, IPC, camera profile, and accessibilit
   }
 })
 
+test('real Electron: a camera that drops out shows a message and comes back by itself', async () => {
+  await mkdir(artifactDirectory, { recursive: true })
+  const userDataDirectory = await mkdtemp(join(tmpdir(), 'camframe-electron-smoke-'))
+  let application
+
+  try {
+    application = await launchCamFrame(userDataDirectory)
+    const page = await application.firstWindow()
+    const cameraId = () => page.evaluate(() => {
+      const video = document.querySelector('#camera')
+      if (!document.querySelector('#camera-state').hidden || !video.videoWidth) return null
+      return video.srcObject?.getVideoTracks()[0].getSettings().deviceId ?? null
+    })
+    const waitForPicture = () => page.waitForFunction(
+      () => document.querySelector('#camera-state').hidden && document.querySelector('#camera').videoWidth > 0,
+      undefined,
+      { timeout: 10_000 },
+    )
+    await page.locator('#onboarding-skip').click()
+    await waitForPicture()
+    const before = await cameraId()
+    assert.ok(before)
+
+    // Chromium reads cameras in a process of its own: ending it ends the track, as a pulled cable does.
+    await page.evaluate(() => {
+      window.cameraMessages = []
+      const state = document.querySelector('#camera-state')
+      new MutationObserver(() => {
+        window.cameraMessages.push({
+          message: state.hidden ? null : state.innerText.trim(),
+          picture: Boolean(document.querySelector('#camera').srcObject),
+        })
+      }).observe(state, { attributes: true, childList: true, characterData: true, subtree: true })
+    })
+    const ended = await application.evaluate(({ app }) => {
+      const capture = app.getAppMetrics().find((metric) => metric.serviceName?.startsWith('video_capture'))
+      return capture ? process.kill(capture.pid) : app.getAppMetrics().map((metric) => metric.serviceName ?? metric.type)
+    })
+    assert.equal(ended, true, `no video capture process in ${JSON.stringify(ended)}`)
+
+    await page.waitForFunction(() => window.cameraMessages.length > 0, undefined, { timeout: 10_000 })
+    await captureOverlay(application, '05-camera-lost.png')
+    await waitForPicture()
+    const messages = await page.evaluate(() => window.cameraMessages)
+    assert.deepEqual(messages[0], { message: 'CamFrame could not start this camera.', picture: false })
+    assert.equal(messages.at(-1).message, null)
+    assert.equal(await cameraId(), before)
+    await captureOverlay(application, '06-camera-back.png')
+  } finally {
+    await application?.close().catch(() => {})
+    const expectedPrefix = `${resolve(tmpdir())}${sep}camframe-electron-smoke-`
+    if (resolve(userDataDirectory).startsWith(expectedPrefix)) {
+      await rm(userDataDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })
+    }
+  }
+})
+
 function prompterCall(method, path, body) {
   return new Promise((resolve, reject) => {
     const request = httpRequest(
