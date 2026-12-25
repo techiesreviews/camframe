@@ -12,6 +12,7 @@
 1. A camera that drops out no longer leaves its last picture on screen. The camera message shows at once, and the same camera is opened again when it returns.
 2. A camera that is busy at the start is tried again every second until the other app lets go.
 3. An older start that ends late no longer clears the message of a newer one.
+4. While a camera is gone, the camera list shows no camera as chosen, so the only other one can be picked.
 
 ## Automated checks
 
@@ -19,13 +20,14 @@
 | --- | --- | --- | --- |
 | `npm ci` | Pass | | |
 | `scripts/agents/kit doctor` | Pass | 12/12 checks | |
-| `scripts/agents/kit unit --affected` | Pass | 44/44, 1 file | |
-| `scripts/agents/kit unit` | Pass | 566 tests, 564 passed, 2 skipped | |
+| `scripts/agents/kit unit --affected` | Pass | 46/46, 1 file | |
+| `scripts/agents/kit unit` | Pass | 568 tests, 566 passed, 2 skipped | |
 | `npm run test:electron` | Pass | 11 of 11 | Run in groups by test name |
-| Syntax checks | Pass | the two changed scripts | |
+| `scripts/agents/kit shots` | Pass | 25 screenshots | |
+| Syntax checks | Pass | the changed scripts | |
 | `git diff --check` | Pass | | |
 
-Of the 12 new tests in `test/camera-session.test.js`, 11 failed before the change. The other one, an old camera that reports its end late, guards the new listener. The new Electron smoke ends Chromium's video capture process, which ends the synthetic camera's track: it timed out on the old code and passes now.
+Of the 14 new tests in `test/camera-session.test.js`, the first 12 were written before the change and 11 of them failed then. The other one, an old camera that reports its end late, guards the new listener. The last two came with the review. The new Electron smoke ends Chromium's video capture process, which ends the synthetic camera's track: it timed out on the old code and passes now. Its check that another camera can be picked failed before the camera list was changed.
 
 ## Build and artifact checks
 
