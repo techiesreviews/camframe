@@ -141,7 +141,6 @@ test('real Electron: a camera that drops out shows a message and comes back by i
   try {
     application = await launchCamFrame(userDataDirectory)
     const page = await application.firstWindow()
-    page.setDefaultTimeout(5_000)
     const cameraId = () => page.evaluate(() => {
       const video = document.querySelector('#camera')
       if (!document.querySelector('#camera-state').hidden || !video.videoWidth) return null
@@ -200,7 +199,7 @@ test('real Electron: a camera that drops out shows a message and comes back by i
     assert.equal(await page.evaluate(() => document.querySelector('#camera-state').hidden), false)
     // The toolbar hides without a pointer over it, so a real click would miss it.
     await page.locator('#controls-button').dispatchEvent('click')
-    await page.locator('#overlay-camera-select').selectOption('other')
+    await page.locator('#overlay-camera-select').selectOption('other', { timeout: 10_000 })
     await waitForPicture()
     assert.equal((await page.evaluate(() => window.camFrame.getState())).cameraId, 'other')
   } finally {

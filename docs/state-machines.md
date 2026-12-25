@@ -46,7 +46,7 @@ Tests are named by the start of their title.
 | --- | --- | --- | --- | --- | --- |
 | any | another camera is chosen | starting | the device already on screen is kept | `start` | switching to a different camera stops the previous stream first |
 | starting | the stream arrives | shown | newest start only; a quality chosen meanwhile is applied first | `open` | starting the camera requests the selected device and quality; a stale camera result is stopped |
-| starting | the chosen camera does not exist | starting, with the default camera | only at the first start of a chosen camera, never for one that is waited for | `open`, `onSelectedCameraMissing` | a missing selected camera falls back to the default camera |
+| starting | the chosen camera does not exist | starting, with the default camera | only at the first start of a chosen camera, never for one that is waited for | `open`, `onSelectedCameraMissing` | a missing selected camera falls back to the default camera; a busy camera that is unplugged while CamFrame waits; a default camera that drops out is waited for by its own id |
 | starting | the camera is busy or fails | waiting | newest start only | `cameraFailed` | a camera that is busy at the start is tried again |
 | starting or shown | the camera drops out (`ended`) | waiting | only the track in use | `watchForLoss`, `cameraFailed` | a camera that drops out leaves no frozen picture; a camera that drops out while it starts; an old camera that reports its end late |
 | waiting | one second passed and the camera opens | shown | newest start only | `open` | a camera that drops out leaves no frozen picture; the Electron smoke |
