@@ -113,13 +113,12 @@ export function createCameraSession({
     onSettled()
   }
 
-  function watchForLoss(stream, cameraId) {
+  function watchForLoss(stream, deviceId) {
     const [track] = stream.getVideoTracks()
-    const lostCameraId = cameraId || track?.getSettings().deviceId
     track?.addEventListener('ended', () => {
       if (stream !== activeStream && stream !== startingStream) return
       startRequest++
-      cameraFailed(lostCameraId)
+      cameraFailed(deviceId)
     })
   }
 
@@ -196,8 +195,9 @@ export function createCameraSession({
       cameraId === activeCameraId || (Boolean(cameraId) && cameraId === deviceId)
     if (activeStream && reusable) {
       activeCameraId = cameraId
-      // The same update may also have changed the Camera quality (a Scene naming this device).
-      await Promise.all([queueQualityUpdate(), refreshDevices()])
+      // The same update may also have changed the Camera quality or Frame effect (a Scene naming this
+      // device).
+      await Promise.all([queueQualityUpdate(), syncEffectVideo(), refreshDevices()])
       return
     }
 
@@ -218,6 +218,9 @@ export function createCameraSession({
     qualityUpdates = Promise.resolve()
     const refused = new Set()
     refusedResolutions = refused
+    // "Default camera" has no known device until its stream arrives. From then on a failure waits for
+    // that device.
+    let deviceId = cameraId
 
     try {
       let { resolution } = current
@@ -231,7 +234,8 @@ export function createCameraSession({
       // the new track here, before the stream reaches either video, so the change of mode is never
       // seen; and directly, not through the quality chain, which may still wait on the old camera.
       startingStream = stream
-      watchForLoss(stream, cameraId)
+      deviceId = cameraId || track?.getSettings().deviceId || ''
+      watchForLoss(stream, deviceId)
       const pending = () => current.resolution !== resolution && !refused.has(current.resolution)
       while (track?.applyConstraints && pending()) {
         const wanted = current.resolution
@@ -249,6 +253,7 @@ export function createCameraSession({
         if (failure?.name === 'OverconstrainedError') refused.add(wanted)
         else if (failure) break
       }
+      if (track?.readyState !== 'live') throw new Error('The camera has no live video track')
       startingStream = undefined
       activeStream = stream
       activeCameraId = current.cameraId
@@ -273,7 +278,7 @@ export function createCameraSession({
         onSelectedCameraMissing()
         return
       }
-      cameraFailed(cameraId, error)
+      cameraFailed(deviceId, error)
     }
   }
 

@@ -20,14 +20,14 @@
 | --- | --- | --- | --- |
 | `npm ci` | Pass | | |
 | `scripts/agents/kit doctor` | Pass | 12/12 checks | |
-| `scripts/agents/kit unit --affected` | Pass | 46/46, 1 file | |
-| `scripts/agents/kit unit` | Pass | 568 tests, 566 passed, 2 skipped | |
+| `scripts/agents/kit unit --affected` | Pass | 49/49, 1 file | |
+| `scripts/agents/kit unit` | Pass | 571 tests, 569 passed, 2 skipped | |
 | `npm run test:electron` | Pass | 11 of 11 | Run in groups by test name |
 | `scripts/agents/kit shots` | Pass | 25 screenshots | |
 | Syntax checks | Pass | the changed scripts | |
 | `git diff --check` | Pass | | |
 
-Of the 14 new tests in `test/camera-session.test.js`, the first 12 were written before the change and 11 of them failed then. The other one, an old camera that reports its end late, guards the new listener. The last two came with the review. The new Electron smoke ends Chromium's video capture process, which ends the synthetic camera's track: it timed out on the old code and passes now. Its check that another camera can be picked failed before the camera list was changed.
+Of the 17 new tests in `test/camera-session.test.js`, the first 12 were written before the change and 11 of them failed then. The other one, an old camera that reports its end late, guards the new listener. Two came with the first review. The last three (a default camera whose video does not play, a stream without a live picture, and blur turned on while the running camera is named) failed before their fixes. The new Electron smoke ends Chromium's video capture process, which ends the synthetic camera's track: it timed out on the old code and passes now. Its check that another camera can be picked failed before the camera list was changed.
 
 ## Build and artifact checks
 
@@ -45,7 +45,7 @@ Of the 14 new tests in `test/camera-session.test.js`, the first 12 were written 
 
 ## Regressions and surprises
 
-- None.
+- The layout Scenes smoke failed once on a window size while a second group of smokes ran beside it. It passed twice when its group ran by itself.
 
 ## Release decision
 

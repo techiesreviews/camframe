@@ -34,7 +34,7 @@ Starts the chosen camera, switches it, changes its quality, and gets it back whe
 - At most one camera stream is kept.
 - The newest choice wins. After each wait, a start checks that it is still the newest one.
 - Without a live picture the person sees a message, never the last picture.
-- CamFrame waits for the same camera and never changes to another one by itself. A lost "Default camera" is waited for by the id of the device that was running.
+- CamFrame waits for the same camera and never changes to another one by itself. A "Default camera" is waited for by the id of its device from the moment its stream arrives. **Exception:** a default camera that is busy or fails before it opens has no known device yet, so its retry asks for the system default again. If the system default changes meanwhile, the new default opens.
 - At most one retry waits, and none after a camera switch, a refused permission or quitting.
 - The `ended` event of an old track changes nothing.
 
@@ -47,7 +47,7 @@ Tests are named by the start of their title.
 | any | another camera is chosen | starting | the device already on screen is kept | `start` | switching to a different camera stops the previous stream first |
 | starting | the stream arrives | shown | newest start only; a quality chosen meanwhile is applied first | `open` | starting the camera requests the selected device and quality; a stale camera result is stopped |
 | starting | the chosen camera does not exist | starting, with the default camera | only at the first start of a chosen camera, never for one that is waited for | `open`, `onSelectedCameraMissing` | a missing selected camera falls back to the default camera; a busy camera that is unplugged while CamFrame waits; a default camera that drops out is waited for by its own id |
-| starting | the camera is busy or fails | waiting | newest start only | `cameraFailed` | a camera that is busy at the start is tried again |
+| starting | the camera is busy or fails, brings no live video track, or its video does not play | waiting | newest start only | `open`, `cameraFailed` | a camera that is busy at the start is tried again; a busy default camera is tried again as the default; a camera that arrives without a live picture; a default camera whose video fails to play |
 | starting or shown | the camera drops out (`ended`) | waiting | only the track in use | `watchForLoss`, `cameraFailed` | a camera that drops out leaves no frozen picture; a camera that drops out while it starts; an old camera that reports its end late |
 | waiting | one second passed and the camera opens | shown | newest start only | `open` | a camera that drops out leaves no frozen picture; the Electron smoke |
 | waiting | one second passed and the camera is still gone or busy | waiting | the same message is not reported again | `cameraFailed` | a camera that is busy at the start is tried again |
