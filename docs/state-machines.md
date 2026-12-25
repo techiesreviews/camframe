@@ -40,15 +40,17 @@ Starts the chosen camera, switches it, changes its quality, and gets it back whe
 
 **Moves**
 
-| From | Event | To | Guard | Code |
-| --- | --- | --- | --- | --- |
-| any | another camera is chosen | starting | the device already on screen is kept | `start` |
-| starting | the stream arrives | shown | newest start only; a quality chosen meanwhile is applied first | `open` |
-| starting | the chosen camera does not exist | starting, with the default camera | only at the first start of a chosen camera, never for one that is waited for | `open`, `onSelectedCameraMissing` |
-| starting | the camera is busy or fails | waiting | newest start only | `cameraFailed` |
-| starting or shown | the camera drops out (`ended`) | waiting | only the track in use | `watchForLoss`, `cameraFailed` |
-| waiting | one second passed and the camera opens | shown | newest start only | `open` |
-| waiting | one second passed and the camera is still gone or busy | waiting | the same message is not reported again | `cameraFailed` |
-| starting or waiting | permission is refused | refused | newest start only | `cameraFailed` |
-| shown | another quality is chosen | shown | only on the running track; a refused quality is not tried again | `queueQualityUpdate` |
-| any | CamFrame quits | nothing | none | `stop` |
+Tests are named by the start of their title.
+
+| From | Event | To | Guard | Code | Test |
+| --- | --- | --- | --- | --- | --- |
+| any | another camera is chosen | starting | the device already on screen is kept | `start` | switching to a different camera stops the previous stream first |
+| starting | the stream arrives | shown | newest start only; a quality chosen meanwhile is applied first | `open` | starting the camera requests the selected device and quality; a stale camera result is stopped |
+| starting | the chosen camera does not exist | starting, with the default camera | only at the first start of a chosen camera, never for one that is waited for | `open`, `onSelectedCameraMissing` | a missing selected camera falls back to the default camera |
+| starting | the camera is busy or fails | waiting | newest start only | `cameraFailed` | a camera that is busy at the start is tried again |
+| starting or shown | the camera drops out (`ended`) | waiting | only the track in use | `watchForLoss`, `cameraFailed` | a camera that drops out leaves no frozen picture; a camera that drops out while it starts; an old camera that reports its end late |
+| waiting | one second passed and the camera opens | shown | newest start only | `open` | a camera that drops out leaves no frozen picture; the Electron smoke |
+| waiting | one second passed and the camera is still gone or busy | waiting | the same message is not reported again | `cameraFailed` | a camera that is busy at the start is tried again |
+| starting or waiting | permission is refused | refused | newest start only | `cameraFailed` | a refused camera permission is never asked for again by a timer |
+| shown | another quality is chosen | shown | only on the running track; a refused quality is not tried again | `queueQualityUpdate` | rapid Camera quality changes switch the running track once |
+| any | CamFrame quits | nothing | none | `stop` | a camera switch or quitting ends the wait; quitting while a retry is opening the camera |
