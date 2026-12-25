@@ -51,6 +51,7 @@ ADRs explain what CamFrame has committed to. They are not experiment diaries. Pu
 - [`0048-fail-an-electron-build-that-does-not-match-its-source.md`](0048-fail-an-electron-build-that-does-not-match-its-source.md)
 - [`0049-let-the-keyboard-operate-the-rust-overlay.md`](0049-let-the-keyboard-operate-the-rust-overlay.md)
 - [`0050-run-one-camframe-at-a-time.md`](0050-run-one-camframe-at-a-time.md)
+- [`0051-wait-for-the-same-camera.md`](0051-wait-for-the-same-camera.md)
 - [`0013-establish-overlay-accessibility-contract.md`](0013-establish-overlay-accessibility-contract.md)
 - [`0014-add-scoped-custom-frame-effects.md`](0014-add-scoped-custom-frame-effects.md)
 - [`0015-sign-releases-before-enabling-updates.md`](0015-sign-releases-before-enabling-updates.md)

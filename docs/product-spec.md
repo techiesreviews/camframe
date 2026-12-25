@@ -60,12 +60,14 @@ New installations show a four-step contextual coach-mark tour inside the Overlay
 ## Camera behavior
 
 - Only video is requested; audio is always disabled.
-- Device choice uses an exact `deviceId` when one is saved. If the device no longer exists, CamFrame clears the selection and retries the default camera.
+- Device choice uses an exact `deviceId` when one is saved. If the device does not exist when CamFrame opens it for the first time, CamFrame clears the selection and retries the default camera.
 - Unlabeled video inputs are displayed as `Camera N`.
 - The renderer reuses the active stream when the requested ID already resolves to the active physical device.
 - The video uses `object-fit: cover`; camera framing changes transform scale/origin rather than the native Overlay bounds.
 - The track content hint is `motion` when supported.
 - A first request that is overconstrained is retried without the 30 fps minimum.
+- A camera that drops out while CamFrame runs (cable or capture card) leaves no frozen picture: the camera message shows at once and CamFrame tries the same camera again every second until it is back. For "Default camera" that is the device that was running. It never changes to another camera by itself.
+- A camera that is busy or fails for another reason at the start is tried again in the same way. Choosing another camera or quitting ends the wait. A refused permission is not retried.
 - Permission blocked, device busy, and generic failures have distinct status messages. Permission recovery copy names Windows Settings/desktop-app permission on Windows and System Settings/CamFrame permission on macOS.
 - Device changes trigger a fresh enumeration.
 
