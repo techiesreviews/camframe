@@ -24,8 +24,7 @@ const application = await electron.launch({
 
 try {
   const page = await application.firstWindow()
-  await page.locator('#onboarding-panel').waitFor({ state: 'visible' })
-  await page.locator('#onboarding-skip').click()
+  await page.waitForFunction(() => document.querySelector('#camera').videoWidth > 0)
   const cameras = await page.evaluate(async () =>
     (await navigator.mediaDevices.enumerateDevices())
       .filter((device) => device.kind === 'videoinput')

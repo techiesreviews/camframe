@@ -16,7 +16,7 @@ For an implementation-level product specification, architecture map, data contra
 - Optional always-on-top behavior, including above the Windows taskbar.
 - Hover toolbar with Inline settings for Camera, Style, and Scenes. Scenes show as a list or a grid of small screens; the Scene on camera saves your changes by itself, with Undo for 10 seconds. New installs start with "Small bottom" and "Big right".
 - Tray controls and `Ctrl+Shift+C` to reveal the inline controls.
-- Four contextual first-run coach marks that reveal camera, placement, framing, and Scene controls, reopenable from tray Help.
+- Tray Help opens four coach marks for camera, placement, framing and Scenes.
 - Remembers the selected camera, crop position, appearance, and screen position.
 - Optional Prompter link: the Techies prompter can switch CamFrame to full screen, to the small view in a corner, or to a saved Scene when you reach a cue line in your script. Off until you turn it on.
 

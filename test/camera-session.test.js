@@ -204,7 +204,7 @@ test('a missing selected camera falls back to the default camera instead of an e
   assert.deepEqual(events.status, [STARTING_CAMERA_MESSAGE])
 })
 
-test('camera errors become platform recovery copy and still settle', async () => {
+test('camera errors become platform recovery copy', async () => {
   const { session, events } = harness({
     platform: 'darwin',
     respond: () => {

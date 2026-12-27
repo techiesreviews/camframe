@@ -1,5 +1,7 @@
 # ADR 0012: Add versioned Overlay onboarding
 
+ADR 0052 replaces the first-run rule. Only Help opens the tour.
+
 ## Status
 
 Accepted
