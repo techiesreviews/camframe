@@ -23,7 +23,7 @@ In Full screen, the camera surface becomes `inset:0`, width/height 100%, square 
 - Reachable Overlay UI uses `Segoe UI Variable`, then `Segoe UI`, then sans-serif.
 - Labels are generally 500 weight at 11/16 px; controls use 10–11 px; icons are 20 px.
 - Phosphor is embedded as `Phosphor.woff2` with ligature-style glyph mappings. Toolbar glyphs, in order: `x-circle`, `corners-out`, `circle`, `crosshair`, `scroll` (Prompter link), `sliders-horizontal`. `src/assets/icons.css` maps only the glyphs in use (`scroll` is `\eb7a`).
-- The framing status uses 9/12 px secondary copy and 600 weight 11/13 px for the live Zoom line.
+- The framing status uses 600 weight 11/13 px for the live Zoom line.
 
 ## Core palette
 

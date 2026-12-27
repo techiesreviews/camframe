@@ -115,7 +115,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
       'data-act': 'undo-change',
       'data-key': `undo-change:${item.id}`,
       'aria-label': label,
-      title: `${label} (Ctrl+Z)`,
+      title: label,
     }, [icon('arrow-counter-clockwise')])
   }
 
@@ -128,7 +128,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
         'data-act': 'undo-delete',
         'data-key': 'undo-delete',
         'aria-label': `Undo delete ${item.name}`,
-        title: 'Undo (Ctrl+Z)',
+        title: 'Undo',
       }, [icon('arrow-counter-clockwise'), 'Undo']),
       drain(item.endsAt, 6000, time),
     ])
@@ -187,7 +187,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
             'data-act': 'rename-cancel',
             'data-key': `rename-cancel:${item.id}`,
             'aria-label': 'Cancel rename',
-            title: 'Cancel (Esc)',
+            title: 'Cancel',
           }, [icon('x')]),
         ])
       }
@@ -196,7 +196,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
         'data-id': item.id,
         draggable: 'true',
       }, [
-        element('span', { class: 'scene-grip', 'aria-hidden': 'true', title: 'Drag to reorder' }, [icon('dots-six-vertical')]),
+        element('span', { class: 'scene-grip', 'aria-hidden': 'true', title: 'Reorder' }, [icon('dots-six-vertical')]),
         mainButton(item, [
           slotBadge(item),
           element('span', { class: 'scene-text' }, [
@@ -212,7 +212,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
             'data-act': 'rename',
             'data-key': `rename-open:${item.id}`,
             'aria-label': `Rename ${item.name}`,
-            title: 'Rename (F2)',
+            title: 'Rename',
           }, [icon('pencil-simple')]),
           element('button', {
             type: 'button',
@@ -220,7 +220,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
             'data-act': 'delete',
             'data-key': `delete:${item.id}`,
             'aria-label': `Delete ${item.name}`,
-            title: 'Delete (Del)',
+            title: 'Delete',
           }, [icon('trash')]),
         ]),
         item.undo ? drain(item.undo.endsAt, 10000, time) : null,
@@ -328,7 +328,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
               'data-act': 'delete',
               'data-key': `delete:${item.id}`,
               'aria-label': `Delete ${item.name}`,
-              title: 'Delete (Del)',
+              title: 'Delete',
             }, [icon('trash'), 'Delete']),
           ]),
         ])
@@ -349,7 +349,7 @@ export function createScenesPanel({ root, camFrame, announce, closeSettings, now
           'data-act': 'rename',
           'data-key': `rename-open:${item.id}`,
           'aria-label': `Edit ${item.name}`,
-          title: 'Rename or delete (F2)',
+          title: 'Rename or delete',
         }, [icon('pencil-simple')]),
         item.undo ? drain(item.undo.endsAt, 10000, time) : null,
       ])

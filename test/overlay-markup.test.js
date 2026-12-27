@@ -120,10 +120,10 @@ test('Inline settings use tabs instead of one long control stack', () => {
 })
 
 test('framing uses the target tool without duplicate size or zoom controls', () => {
-  assert.match(overlayHtml, /id="position-button"[^>]*title="[^"]*scroll to zoom"/)
+  assert.match(overlayHtml, /id="position-button"[^>]*title="Frame camera"/)
   assert.match(overlayHtml, /class="framing-support"[^>]*aria-live="polite"/)
   assert.match(overlayHtml, /Zoom <span id="framing-zoom">100%<\/span>/)
-  assert.match(overlayHtml, /Drag · Scroll · Double-click resets/)
+  assert.doesNotMatch(overlayHtml, /Drag · Scroll · Double-click resets/)
   assert.doesNotMatch(overlayHtml, /id="overlay-(?:size|zoom)-range"/)
   assert.match(overlaySource, /cameraSurface\.addEventListener\(\s*'wheel'/)
   assert.match(overlaySource, /cameraZoomAfterWheel\(state\.cameraZoom, event\.deltaY\)/)
@@ -318,4 +318,15 @@ test('a list row clips its overflow, so its Scene button draws the focus ring in
   assert.match(overlayCss, /\.scene-list \.scene-item \{[^}]*overflow: hidden;/)
   assert.match(overlayCss, /\n\.scene-list \.scene-main:focus-visible \{\n {2}outline-offset: -2px;\n\}/)
   assert.match(overlayCss, /\n\.overlay\.overlay\[data-high-contrast='true'\] \.scene-list \.scene-main:focus-visible \{\n {2}outline-offset: -3px;\n\}/)
+})
+
+test('Scene tooltips name the action without key reminders', () => {
+  assert.doesNotMatch(read('scenes-panel.js'), /title: .*\((Ctrl\+Z|Esc|Del|F2)\)/)
+})
+
+test('camera startup leaves Help closed in both overlays', () => {
+  assert.doesNotMatch(overlaySource, /tour\.cameraSettled/)
+  const native = read('../rust/app/src/overlay.rs')
+  assert.doesNotMatch(native, /completed_onboarding_version < 1|Double-click resets|0 resets"/)
+  assert.match(native, /TrayCommand::Help => self\.show_guide/)
 })

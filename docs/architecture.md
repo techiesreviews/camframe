@@ -76,7 +76,7 @@ The active Scene (`activeSceneId` in the Scene session, `activePresetId` on the 
 
 - Inside the camera session: the active MediaStream, requested camera ID, monotonic request numbers that discard stale camera/device results, and the serialized Camera quality chain.
 - Inside Overlay interaction: chrome shown, interactive, the hide timer, and the activities (Full screen, settings open, onboarding open, dragging, framing, resizing, crop-dragging).
-- Inside the onboarding tour: open, step, reveal token, camera-settled/auto-offered flags, and the running demo with its snapshot, timers, and intervals. The view in `overlay.js` holds the highlighted target, focus-return element, and Web Animations.
+- Inside the onboarding tour: open, step, reveal token, and the running demo with its snapshot, timers, and intervals. The view in `overlay.js` holds the highlighted target, focus-return element, and Web Animations.
 - In `overlay.js`: the rendered state, the crop-drag pointer, and notice timers. In `scenes-tab-state.js`: the rename or save in progress, the saved-check flash, the Import/Export result, input-method composition, the dragged Scene, and where focus goes next. In `scenes-panel.js`: only the timer for the next tick and the rename field's text and mark as last drawn.
 - Live reduced-motion, forced-colors, and increased-contrast media queries reflected as Overlay data attributes.
 
@@ -92,7 +92,7 @@ Before these steps, `single-instance.js` asks for the single-instance lock (ADR 
 6. Global shortcuts are registered without checking or reporting registration success.
 7. When Overlay is ready, main emits state/fullscreen state and shows it without focus.
 8. Overlay reflects live accessibility media queries, reports reduced motion to main, requests state, starts the saved/default camera, and enumerates devices locally.
-9. After camera startup reaches a working or error state, Overlay offers onboarding when the persisted completed version is older than the current onboarding version.
+9. Camera startup leaves the tour closed. The tray Help command opens it.
 
 Existing Preferences documents without the schema-12 onboarding field are treated as completed. Missing/invalid Preferences use the default incomplete version and follow the new-install path.
 

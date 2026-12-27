@@ -531,7 +531,6 @@ const cameraSession = createCameraSession({
   effectVideo,
   platform: camFrame.platform,
   onStatus: (message) => (message ? showCameraState(message) : hideCameraState()),
-  onSettled: () => tour.cameraSettled(),
   onDevices: renderDevices,
   onSelectedCameraMissing: () => {
     camFrame.updateState({ cameraId: '', cameraLabel: DEFAULT_CAMERA_LABEL })
@@ -580,7 +579,6 @@ function renderPrompterLink() {
 
 function applyState(nextState) {
   state = nextState
-  tour.stateChanged()
   const camera = dimensionsFor(state)
   const cameraWidthValue = `${camera.width}px`
   const cameraHeightValue = `${camera.height}px`
@@ -670,7 +668,7 @@ function setPositioning(nextPositioning) {
     ? 'Finish framing'
     : 'Frame camera: drag to pan, scroll to zoom'
   positionButton.setAttribute('aria-label', positionButtonCopy)
-  positionButton.title = positionButtonCopy
+  positionButton.title = positioning ? 'Finish framing' : 'Frame camera'
   if (positioning) {
     setControlsOpen(false)
     interaction.showChrome()

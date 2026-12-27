@@ -60,7 +60,6 @@ export function createCameraSession({
   effectVideo,
   platform,
   onStatus = () => {},
-  onSettled = () => {},
   onDevices = () => {},
   onSelectedCameraMissing = () => {},
   timers = systemTimers,
@@ -115,7 +114,6 @@ export function createCameraSession({
     }
     const message = cameraErrorMessage(error, platform)
     setStatus(cameraLost && message === CAMERA_FAILED_MESSAGE ? CAMERA_LOST_MESSAGE : message)
-    onSettled()
   }
 
   function watchForLoss(stream, deviceId) {
@@ -194,7 +192,6 @@ export function createCameraSession({
   async function start(cameraId) {
     if (!mediaDevices) {
       onStatus(undefined)
-      onSettled()
       return
     }
     const deviceId = activeDeviceId()
@@ -282,7 +279,6 @@ export function createCameraSession({
       if (!isCurrent()) return
       cameraLost = false
       setStatus(undefined)
-      onSettled()
     } catch (error) {
       if (!isCurrent()) return
       const missing = error.name === 'OverconstrainedError' || error.name === 'NotFoundError'

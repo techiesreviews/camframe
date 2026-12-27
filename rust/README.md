@@ -64,7 +64,7 @@ view cues, layout Scene saves and small-size changes use the same Scene and geom
 controls. Host/Origin checks and the restricted `Origin: null` responses follow 0.9.0. Only one of
 the two CamFrame apps can use that port at a time.
 
-The simpler first-run guide has four tips and progress, Back, Skip and Done, and no ghost mouse. Skip/Done is remembered, and Back returns to the previous tip,
+The Help guide has four tips and progress, Back, Skip and Done, and no ghost mouse. Skip/Done is remembered, and Back returns to the previous tip,
 and Help reopens it. Native reduced-motion and high-contrast settings are checked while running.
 Controls expose names, states and focus to screen readers; Scene changes have a live announcement.
 NVDA and VoiceOver still require a human check.
@@ -92,7 +92,7 @@ toolbar is hidden, and Enter or Space presses the focused one.
 Full screen has no move or resize keys. Opening settings with the keyboard puts focus on the Camera
 tab, and closing them puts it back on the control that opened them.
 
-The guide opens by itself on the first start, with focus on Next. Later it opens from "Help &
+The guide opens only from "Help &
 onboarding" in the tray menu. It has no shortcut of its own.
 
 Screen readers hear one short message for a new position, size, zoom or framing, for Full screen on
