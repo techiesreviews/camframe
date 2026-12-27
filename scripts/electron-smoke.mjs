@@ -62,6 +62,10 @@ test('real Electron exercises the Overlay, IPC, camera profile, and accessibilit
     })
 
     await page.locator('#overlay').waitFor({ state: 'visible' })
+    await page.waitForFunction(() => document.querySelector('#camera-state').hidden && document.querySelector('#camera').videoWidth > 0)
+    assert.equal(await page.locator('#onboarding-panel').isVisible(), false)
+    assert.equal((await page.evaluate(() => window.camFrame.getState())).completedOnboardingVersion, 0)
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('onboarding:show'))
     await page.locator('#onboarding-panel').waitFor({ state: 'visible' })
     await page.waitForFunction(() => document.querySelector('#inline-settings')?.dataset.activePanel === 'camera')
 
@@ -149,7 +153,6 @@ test('real Electron: a camera that drops out shows a message and comes back by i
     const waitForPicture = () => page.waitForFunction(
       () => document.querySelector('#camera-state').hidden && document.querySelector('#camera').videoWidth > 0,
     )
-    await page.locator('#onboarding-skip').click()
     await waitForPicture()
     const before = await cameraId()
     assert.ok(before)

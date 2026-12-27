@@ -94,7 +94,7 @@ Before these steps, `single-instance.js` asks for the single-instance lock (ADR 
 8. Overlay reflects live accessibility media queries, reports reduced motion to main, requests state, starts the saved/default camera, and enumerates devices locally.
 9. Camera startup leaves the tour closed. The tray Help command opens it.
 
-Existing Preferences documents without the schema-12 onboarding field are treated as completed. Missing/invalid Preferences use the default incomplete version and follow the new-install path.
+Existing Preferences documents without the schema-12 onboarding field are treated as completed. Missing/invalid Preferences use the default incomplete version. The version only determines whether Skip or Done records completion.
 
 Every Preferences save rechecks the primary. A non-missing filesystem read error aborts before
 any replacement and keeps both files untouched (ADR 0044). Main's shared `writeSettings()` handles

@@ -1,5 +1,7 @@
 # ADR 0016: Use contextual onboarding coach marks
 
+ADR 0052 replaces the first-run rule. Only Help opens the tour.
+
 ## Status
 
 Accepted

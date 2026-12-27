@@ -183,7 +183,7 @@ function tourHarness({ settings = {}, reducedMotion = false } = {}) {
   }
 }
 
-test('new installations receive onboarding while existing preferences migrate quietly', () => {
+test('an unseen onboarding version is incomplete while existing preferences migrate quietly', () => {
   assert.equal(completedOnboardingVersionForLoad({}, false), 0)
   assert.equal(completedOnboardingVersionForLoad({ schemaVersion: 11 }, true), CURRENT_ONBOARDING_VERSION)
   assert.equal(completedOnboardingVersionForLoad({ completedOnboardingVersion: 0 }, true), 0)
