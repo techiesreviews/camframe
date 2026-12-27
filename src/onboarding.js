@@ -104,8 +104,6 @@ export function createOnboardingTour({
   let open = false
   let step = 0
   let reveal
-  let cameraKnown = false
-  let autoOffered = false
   let demo
 
   function relayout() {
@@ -352,13 +350,6 @@ export function createOnboardingTour({
     overlay.scheduleHideChrome()
   }
 
-  function offerOnce() {
-    const state = overlay.state()
-    if (!state || !cameraKnown || autoOffered) return
-    autoOffered = true
-    if (shouldShowOnboarding(state.completedOnboardingVersion)) show()
-  }
-
   return {
     get isOpen() {
       return open
@@ -389,13 +380,6 @@ export function createOnboardingTour({
       close()
       return true
     },
-
-    // The first time the camera works or fails, offer the tour if this version is unseen.
-    cameraSettled() {
-      cameraKnown = true
-      offerOnce()
-    },
-    stateChanged: offerOnce,
 
     // The user reached for the control a demo is showing. The shape demo keeps the current shape;
     // the framing demo keeps any framing it already changed.

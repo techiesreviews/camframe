@@ -28,7 +28,7 @@ The toolbar order and actions are:
 5. Turn the Prompter link on or off.
 6. Open or close Inline settings.
 
-The normal toolbar is 234 px or the camera width minus 8 px, whichever is smaller. It is 44 px high, centered over the camera, and positioned 22 px from the top of the outer window. In framing mode it expands up to 240 px to show the zoom value and “Drag · Scroll · Double-click resets” guidance.
+The normal toolbar is 234 px or the camera width minus 8 px, whichever is smaller. It is 44 px high, centered over the camera, and positioned 22 px from the top of the outer window. In framing mode it expands up to 240 px to show the zoom value.
 
 ### Inline settings
 
@@ -42,7 +42,7 @@ Camera is the default section. Opening settings keeps the Overlay interactive. A
 
 ### Onboarding and Help
 
-New installations show a four-step contextual coach-mark tour inside the Overlay after camera startup reaches either a working or error state. It covers camera access and selection, moving/resizing the Overlay, manual camera framing, and Scenes. Platform-appropriate presentation shortcuts remain available in the opened Scenes panel.
+The four-step tour opens only from Help. Camera startup leaves it closed. It covers camera access and selection, moving/resizing the Overlay, manual camera framing, and Scenes.
 
 - Every step first paints against the unchanged six-button Toolbar with settings closed and framing off. The coach mark points to Settings, Shape, Crosshair, or Settings again.
 - The current target keeps the Toolbar's real hover colors for the duration of its step, in addition to the orange target outline. The header says only “Getting started”; four orange/neutral line segments provide visible progress while progressbar semantics expose the numeric step to assistive technology.

@@ -247,7 +247,6 @@ pub struct BubbleOverlay {
     high_contrast: bool,
     accessibility_scan: Instant,
     guide_step: Option<usize>,
-    demo_pattern: bool,
     announcer: camframe_core::announcer::Announcer,
     focus_handles: std::cell::RefCell<std::collections::HashMap<String, FocusHandle>>,
     /// The control that opened the settings.
@@ -480,7 +479,6 @@ impl BubbleOverlay {
             high_contrast: false,
             accessibility_scan: Instant::now() - Duration::from_secs(2),
             guide_step: None,
-            demo_pattern: config.demo_pattern,
             announcer: Default::default(),
             focus_handles: Default::default(),
             settings_invoker: None,
@@ -518,13 +516,6 @@ impl BubbleOverlay {
         }
         if let Some(status) = lock_unpoisoned(&self.slot.status).take() {
             self.status = status;
-        }
-        if !self.demo_pattern
-            && self.guide_step.is_none()
-            && self.settings.completed_onboarding_version < 1
-            && !matches!(self.status, CameraStatus::Starting)
-        {
-            self.show_guide(window, cx);
         }
         if let Some(bgra) = lock_unpoisoned(&self.slot.halo).take()
             && let Some(buffer) = image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.bytes)
@@ -871,7 +862,7 @@ impl BubbleOverlay {
         open || self.keyboard_in_chrome(window, cx)
     }
 
-    fn render_toolbar(&self, window_width: f32, keyboard: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_toolbar(&self, window_width: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let (mut left, top, mut width, height) = toolbar_box(self.settings.shape, self.size());
         if self.presentation.fullscreen {
             width = camframe_core::interaction::TOOLBAR_MAX_WIDTH;
@@ -900,23 +891,12 @@ impl BubbleOverlay {
                         .on_click(cx.listener(|this, _, window, cx| this.toggle_framing(window, cx))),
                 )
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(9.0))
-                        .line_height(px(12.0))
-                        .text_color(rgb(0xa1a1aa))
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(rgb(0xf4f4f5))
-                                .child(format!("Zoom {}%", self.settings.camera_zoom)),
-                        )
-                        .child(if keyboard {
-                            "Arrows · + and − · 0 resets"
-                        } else {
-                            "Drag · Scroll · Double-click resets"
-                        }),
+                    div().flex_1().min_w_0().child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(0xf4f4f5))
+                            .child(format!("Zoom {}%", self.settings.camera_zoom)),
+                    ),
                 );
         }
         bar.child(
@@ -1268,10 +1248,9 @@ impl Render for BubbleOverlay {
                 cx,
             ))
             .when(show_chrome, |root| {
-                root.child(self.render_toolbar(window_width, window.last_input_was_keyboard(), cx))
-                    .when(!self.presentation.fullscreen, |root| {
-                        root.children(self.render_handles(camera_width, camera_height, cx))
-                    })
+                root.child(self.render_toolbar(window_width, cx)).when(!self.presentation.fullscreen, |root| {
+                    root.children(self.render_handles(camera_width, camera_height, cx))
+                })
             })
             .when(self.settings_tab.is_some(), |root| root.child(self.render_settings(window, cx)))
             .when(self.guide_step.is_some(), |root| root.child(self.render_guide(cx)))

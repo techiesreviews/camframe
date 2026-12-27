@@ -116,7 +116,7 @@ function fakeVideo() {
 // `respond(constraints)` returns a stream, throws, or returns a promise the test controls.
 function harness({ respond, devices = [], platform = 'win32' } = {}) {
   const requests = []
-  const events = { status: [], settled: 0, devices: [], missing: 0 }
+  const events = { status: [], devices: [], missing: 0 }
   const mediaDevices = {
     devices,
     async getUserMedia(constraints) {
@@ -136,7 +136,6 @@ function harness({ respond, devices = [], platform = 'win32' } = {}) {
     platform,
     timers,
     onStatus: (message) => events.status.push(message),
-    onSettled: () => events.settled++,
     onDevices: (report) => events.devices.push(report),
     onSelectedCameraMissing: () => events.missing++,
   })
@@ -161,7 +160,7 @@ test('Chromium never receives a frame-rate limit that discards early camera fram
   })
 })
 
-test('starting the camera requests the selected device and quality, then reports it settled', async () => {
+test('starting the camera requests the selected device and quality', async () => {
   const { session, requests, events, video } = harness({
     devices: [{ kind: 'videoinput', deviceId: 'cam-link', label: 'Cam Link 4K' }],
   })
@@ -172,7 +171,6 @@ test('starting the camera requests the selected device and quality, then reports
   assert.equal(video.playing, true)
   assert.equal(video.srcObject.track.contentHint, 'motion')
   assert.deepEqual(events.status, [STARTING_CAMERA_MESSAGE, undefined])
-  assert.equal(events.settled, 1)
   assert.deepEqual(events.devices.at(-1), {
     cameras: [{ deviceId: 'cam-link', label: 'Cam Link 4K' }],
     selectedDeviceId: 'cam-link',
@@ -192,7 +190,6 @@ test('an overconstrained camera retries once without the frame-rate floor', asyn
     cameraConstraintsFor('', { resolution: '720p' }),
     cameraConstraintsFor('', { allowSlowerFrameRate: true, resolution: '720p' }),
   ])
-  assert.equal(events.settled, 1)
 })
 
 test('a missing selected camera falls back to the default camera instead of an error', async () => {
@@ -204,7 +201,6 @@ test('a missing selected camera falls back to the default camera instead of an e
   await session.update(camera('unplugged'))
 
   assert.equal(events.missing, 1)
-  assert.equal(events.settled, 0)
   assert.deepEqual(events.status, [STARTING_CAMERA_MESSAGE])
 })
 
@@ -218,7 +214,6 @@ test('camera errors become platform recovery copy and still settle', async () =>
   await session.update(camera())
 
   assert.match(events.status.at(-1), /System Settings/)
-  assert.equal(events.settled, 1)
   assert.match(cameraErrorMessage(namedError('NotAllowedError'), 'win32'), /Windows Settings.*desktop apps/)
   assert.doesNotMatch(cameraErrorMessage(namedError('NotAllowedError'), 'darwin'), /Windows/)
   assert.equal(cameraErrorMessage(namedError('NotReadableError')), 'This camera is already in use by another app.')
@@ -238,7 +233,6 @@ test('a stale camera result is stopped and never shown', async () => {
 
   assert.equal(video.srcObject.track.deviceId, 'second')
   assert.equal(lateStream.track.stopped, true)
-  assert.equal(events.settled, 1)
 })
 
 test('selecting the device the default camera already uses keeps the running stream', async () => {
@@ -464,7 +458,6 @@ test('a Camera quality the camera rejects while starting is tried once and the c
   await starting
 
   assert.equal(video.srcObject, stream)
-  assert.equal(events.settled, 1)
   assert.deepEqual(stream.track.applied, [cameraTrackConstraintsFor({ resolution: '2160p' })])
 
   // The camera never left 720p, so going back to it switches nothing.
@@ -1070,7 +1063,6 @@ test('an older device scan that ends late never clears the message of a newer fa
   await first
 
   assert.equal(events.status.at(-1), IN_USE_MESSAGE)
-  assert.equal(events.settled, 1)
 })
 
 test('a camera replaced while its video starts playing never clears the newer message', async () => {
@@ -1115,16 +1107,15 @@ test('stopping ends every track and detaches the halo', async () => {
 })
 
 test('the browser QA preview reports a working camera without capture', async () => {
-  const events = { status: [], settled: 0 }
+  const events = { status: [] }
   const session = createCameraSession({
     video: fakeVideo(),
     effectVideo: fakeVideo(),
     onStatus: (message) => events.status.push(message),
-    onSettled: () => events.settled++,
   })
   await session.update(camera('cam', '1080p', 'blur'))
   await session.update(camera('cam', '2160p', 'none'))
   await session.refreshDevices()
 
-  assert.deepEqual(events, { status: [undefined], settled: 1 })
+  assert.deepEqual(events, { status: [undefined] })
 })

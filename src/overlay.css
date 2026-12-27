@@ -224,12 +224,6 @@ button {
   text-overflow: ellipsis;
 }
 
-.framing-support > span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 video {
   width: 100%;
   height: 100%;

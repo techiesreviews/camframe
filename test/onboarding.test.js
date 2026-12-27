@@ -224,22 +224,6 @@ test('onboarding completion is global and excluded from Scenes', () => {
   assert.equal(Object.hasOwn(settingsForPreset(settings), 'completedOnboardingVersion'), false)
 })
 
-test('the tour is offered once, after the camera settles, only for an unseen version', () => {
-  const unseen = tourHarness()
-  unseen.tour.stateChanged()
-  assert.equal(unseen.tour.isOpen, false)
-  unseen.tour.cameraSettled()
-  assert.equal(unseen.tour.isOpen, true)
-  unseen.tour.close({ complete: false })
-  unseen.tour.stateChanged()
-  unseen.tour.cameraSettled()
-  assert.equal(unseen.tour.isOpen, false)
-
-  const seen = tourHarness({ settings: { completedOnboardingVersion: CURRENT_ONBOARDING_VERSION } })
-  seen.tour.cameraSettled()
-  assert.equal(seen.tour.isOpen, false)
-})
-
 test('opening reserves room above the toolbar and focuses the first step', () => {
   const { tour, overlay, view, clock } = tourHarness()
   tour.open({ invoker: 'help-button' })
