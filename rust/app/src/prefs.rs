@@ -36,10 +36,12 @@ impl Prefs {
         let text = store.read();
         eprintln!("CamFrame: Preferences load: {:?}", store.load_outcome());
         let mut settings = preferences_from_document(text.as_deref());
-        let frame_version = text
-            .as_deref()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
-            .and_then(|value| value.get("rustFrameDefaultsVersion").and_then(|version| version.as_u64()));
+        let document = text.as_deref().and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
+        // The shared 0.9.0 loader always starts on top. Rust remembers the Compact switch.
+        if let Some(on_top) = document.as_ref().and_then(|value| value["alwaysOnTop"].as_bool()) {
+            settings.always_on_top = on_top;
+        }
+        let frame_version = document.as_ref().and_then(|value| value["rustFrameDefaultsVersion"].as_u64());
         let prefs = Prefs { store: Some(store) };
         // Earlier, unreleased test builds inherited the old app's frame. Reset it once;
         // subsequent saves record the migration so a newly chosen frame survives restarts.

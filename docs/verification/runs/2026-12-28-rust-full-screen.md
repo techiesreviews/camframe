@@ -15,3 +15,11 @@ Compared with the geometry, Scene and Prompter handlers in the v0.9.0 source.
 The store test reopens the copy before any app save. It first found a missing marker.
 The Preferences test first read 0 px white instead of 6 px orange. Both checks now pass.
 An identical older Rust file still resets once. The original 0.9.0 file stays unchanged.
+
+## Window level
+
+The first run left the window level off at entry and loaded the switch as on after restart.
+Both `full_level_*` tests now pass. They check the requested native level, including hide
+and show, a switch change, a link exit, reduced motion and the guide. The restart test reads
+the saved preferences while Full screen is still active. Rust remembers the Compact switch
+where 0.9.0 always started on top.

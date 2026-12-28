@@ -85,7 +85,6 @@ impl BubbleOverlay {
         let mut compact = self.compact_reference(window);
         if scene.settings.position.is_none()
             && scene.layout.is_none()
-            && (self.presentation.fullscreen || self.presentation.surface_transition.is_some())
             && let Some(origin) = self.presentation.before_fullscreen
         {
             compact = compact.at(origin);

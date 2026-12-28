@@ -29,9 +29,9 @@ pub fn configure_transparent_overlay(window: &Window, position: Option<(i32, i32
     };
     use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, WS_BORDER, WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-        WS_DLGFRAME, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_BORDER, WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+        WS_DLGFRAME, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
     use windows::core::{BOOL, PCSTR};
 
@@ -49,9 +49,9 @@ pub fn configure_transparent_overlay(window: &Window, position: Option<(i32, i32
         let popup_style = (current_style & !strip_mask) | (WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN).0;
         let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, popup_style as isize);
 
-        // 2. Ensure DirectComposition + Topmost + ToolWindow extended styles.
+        // 2. Ensure DirectComposition + ToolWindow extended styles.
         let current_ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        let overlay_ex = current_ex | (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW).0;
+        let overlay_ex = current_ex | (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW).0;
         let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, overlay_ex as isize);
 
         // 3. Disable DWM non-client frame, Windows 11 corner rounding, border, and system backdrop.
@@ -89,12 +89,12 @@ pub fn configure_transparent_overlay(window: &Window, position: Option<(i32, i32
         // premultiplied-alpha DirectComposition swap chain to [0, 0, 0, 0]).
         clear_window_composition_accent(hwnd);
 
-        // 5. Commit style changes, enforce HWND_TOPMOST, and apply optional initial position.
+        // 5. Apply the styles and position. The presenter sets the window level.
         let (x, y, flags) = match position {
             Some((px, py)) => (px, py, SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED),
             None => (0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED),
         };
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, 0, 0, flags);
+        let _ = SetWindowPos(hwnd, None, x, y, 0, 0, flags | SWP_NOZORDER);
     }
 
     #[repr(C)]
