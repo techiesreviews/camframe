@@ -26,3 +26,15 @@ worse than no picture.
 
 - To use another camera while one is gone, the person chooses it.
 - The states and moves are in [`../state-machines.md`](../state-machines.md).
+
+## Rust extension, 2026-12-28
+
+CamFrame Rust follows the same rule. It treats the first device in the native list as the default.
+A camera may return under a new path. When the old path is missing, CamFrame accepts a name
+only if exactly one device matches it. Two devices with that name leave CamFrame waiting.
+A single different camera with the same name is indistinguishable by this rule.
+
+The native driver can block inside a frame read after unplugging. Each open gets a separate
+thread and channel. The capture loop keeps checking the device list and the person's choice.
+It drops the channel on loss or a switch, so late frames cannot reach the new session.
+A blocked driver thread can remain until the read returns or the app exits.

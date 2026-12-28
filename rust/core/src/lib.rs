@@ -3,6 +3,7 @@
 //! Preferences and Scene files.
 
 pub mod announcer;
+pub mod camera;
 pub mod chrome;
 pub mod framing;
 pub mod geometry;
