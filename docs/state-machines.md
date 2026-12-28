@@ -104,6 +104,6 @@ file keeps the frame. The store and Preferences tests cover each starting point.
 
 Compact follows Always on top. Entry, Full screen and exit keep the window on top.
 After both animations finish, Compact uses the latest switch value. Reduced motion
-applies it immediately. Showing the camera reapplies the current level. Only the
-Compact preference, size and place survive restart. The two `full_level_*` tests
+applies it immediately. Showing the camera reapplies the current level. Every start is
+Compact and on top, with the last size and place. The two `full_level_*` tests
 cover the window commands and a restart during Full screen.

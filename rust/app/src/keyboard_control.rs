@@ -355,15 +355,16 @@ mod tests {
     }
 
     #[gpui::test]
-    fn full_level_restart_keeps_the_compact_choice(cx: &mut TestAppContext) {
+    fn full_level_restart_opens_compact_and_on_top(cx: &mut TestAppContext) {
         let (view, cx) = overlay("restart", cx);
         view.update_in(cx, |this, window, cx| {
             this.set_fullscreen(true, window, cx);
             let compact = this.presentation.compact.unwrap();
             this.patch_settings(serde_json::json!({"alwaysOnTop":false}), window, cx);
+            this.save_now();
             let dir = std::env::temp_dir().join(format!("camframe-keys-{}-restart", std::process::id()));
             let (_, saved) = Prefs::open(Some(dir));
-            assert!(!saved.always_on_top);
+            assert!(saved.always_on_top, "every launch starts on top");
             assert_eq!(saved.position, Some(compact.origin()));
             assert_eq!(saved.size, this.size());
             assert!(saved.overlay_visible);
