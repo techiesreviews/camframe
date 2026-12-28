@@ -63,6 +63,7 @@ The Rust app (`rust/`) has its own version and is released by a `rust-v<version>
 
 | Removed/replaced | Reason | Replacement/status | Record |
 | --- | --- | --- | --- |
+| Electron releases and Electron test downloads | CamFrame is the Rust app now (Lex, 2026-12-28) | Rust test downloads on every change to `dev`; 0.9.0 and its downloads stay available without updates | ADR 0053 |
 | Native color chooser for effect colors | Native popup can appear behind topmost windows | In-app hex and swatches | ADR 0001 |
 | Edge bloom | Overlapped Glow without enough value | Glow remains | ADR 0002 |
 | Generic effect strength | Ambiguous across different effect concepts | Named effect-specific controls | ADR 0003 |

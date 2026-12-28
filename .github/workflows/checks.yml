@@ -1,6 +1,6 @@
 # The unit tests on every pull request and on every push to dev (`kit unit` and `npm test` run the same files locally).
 # Not run here: the real-Electron smoke test (`npm run test:electron`), which needs a display.
-# No secrets, no build, no publish; build-desktop.yml stays the only workflow that builds or releases.
+# No secrets, no build, no publish; release-rust.yml is the only workflow that releases (ADR 0053).
 name: checks
 on:
   push:

@@ -26,7 +26,7 @@ Read `docs/README.md` before changing product behavior. Keep the reconstruction 
 
 ### Agent Kit
 
-Agent Kit is required for all coding here, for every model and provider, including delegated workers: read `docs/agents/agent-scripts.md`, run `scripts/agents/kit --help` and `scripts/agents/kit doctor` first, then `kit unit` (and `kit shots` for Overlay UI changes). Delegated work must carry this requirement.
+Agent Kit is required for all coding here, for every model and provider, including delegated workers: read `docs/agents/agent-scripts.md`, run `scripts/agents/kit --help` and `scripts/agents/kit doctor` first, then `kit unit`, plus `kit rust` for Rust changes. `kit shots` only checks the retired Electron UI. Delegated work must carry this requirement.
 
 Kitchen rulebook: `scripts/agents/kit rulebook` (stations, who decides, builder and reviewer pins).
 Agent commands: `scripts/agents/kit --help`; `scripts/agents/kit <command> --help` for one.

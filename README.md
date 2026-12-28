@@ -5,6 +5,7 @@ CamFrame puts your live camera in a movable shape above other windows. It runs o
 [Download CamFrame for Windows or Mac](https://github.com/techiesreviews/camframe/releases/tag/rust-v0.1.2).
 Choose Setup or Portable for Windows, or the [Mac download for your processor](rust/README.md#macos-first-start).
 The files still say "CamFrame Rust". They are unsigned, so your computer may warn you on first launch.
+The 0.1.2 page is older than this change and still calls 0.9.0 the main download. GitHub's Latest label is still on 0.9.0 too.
 
 ## Moving from 0.9.0
 

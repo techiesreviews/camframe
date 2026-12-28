@@ -1,9 +1,9 @@
 name: Release Rust app
 
-# Publishes the Rust app (rust/) as its own GitHub release beside the Electron app (ADR 0046).
+# Publishes the Rust app (rust/) as a GitHub release (ADR 0046).
 # A `rust-v<version>` tag checks the release records, builds and checks the app on Windows and
-# macOS with the same jobs as every test build, and publishes the installers. Electron's
-# build-desktop.yml fires only on `v*` tags, so the two releases never trigger each other.
+# macOS with the same jobs as every test build, and publishes the installers. Electron is retired:
+# build-desktop.yml runs only by hand and publishes nothing (ADR 0053).
 # A manual run builds and checks the same files and publishes nothing, even when it is started on a
 # tag: only a tag push publishes. GitHub offers the manual run only once this file is on the default
 # branch, so a pull request that changes the release path (this file, the two build workflows, the
@@ -104,7 +104,7 @@ jobs:
           ls -l release
           cat release/SHA256SUMS.txt
 
-      # Not marked latest: Electron 0.9.0 stays the main download until Lex decides the switch (ADR 0041).
+      # Not marked latest yet: that switch is a separate release step with its own approval (ADR 0053).
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

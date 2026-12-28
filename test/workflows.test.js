@@ -45,10 +45,10 @@ test('dev builds only the two Rust workflows and lists their downloads', () => {
   assert.doesNotMatch(devTestBuild, /npm(?:.cmd)? run dist|package-check|matrix.command/)
 })
 
-test('the download list shows only available Rust downloads', { skip: process.platform === 'win32' }, (t) => {
+const downloadList = (t, artifacts) => {
   const dir = mkdtempSync(join(tmpdir(), 'downloads-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  writeFileSync(join(dir, 'gh'), "#!/bin/sh\nprintf 'camframe-parity-windows\\t1\\ncamframe-windows-x64\\t12\\ncamframe-rust-windows-x64\\t42\\n'\n", { mode: 0o755 })
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\nprintf '${artifacts.map((name, index) => `${name}\\t${index + 1}\\n`).join('')}'\n`, { mode: 0o755 })
   const script = devTestBuild.split('Write the download links on the run page')[1].split('run: |\n')[1].replace(/^ {10}/gm, '')
   const result = spawnSync('bash', ['-e', '-c', script], {
     cwd: dir,
@@ -57,9 +57,19 @@ test('the download list shows only available Rust downloads', { skip: process.pl
   })
   assert.equal(result.status, 0, result.stderr)
   const summary = readFileSync(join(dir, 'summary'), 'utf8')
-  assert.match(summary, /^- \[CamFrame for Windows\]\(https:\/\/run\/artifacts\/42\)$/m)
-  assert.equal(summary.split('\n').filter((line) => line.startsWith('- ')).length, 1)
-  assert.doesNotMatch(summary, /not built|CamFrame Rust|CamFrame for Mac/)
+  return { summary, links: summary.split('\n').filter((line) => line.startsWith('- ')) }
+}
+
+test('the download list shows only available Rust downloads and says when one is missing', { skip: process.platform === 'win32' }, (t) => {
+  const { summary, links } = downloadList(t, ['camframe-parity-windows', 'camframe-windows-x64', 'camframe-rust-windows-x64'])
+  assert.deepEqual(links, ['- [CamFrame for Windows](https://run/artifacts/3)'])
+  assert.match(summary, /^Some downloads were not built\. See the failed jobs\.$/m)
+  const none = downloadList(t, [])
+  assert.deepEqual(none.links, [])
+  assert.match(none.summary, /not built/)
+  const all = downloadList(t, ['camframe-rust-windows-x64', 'camframe-rust-macos-arm64-beta', 'camframe-rust-macos-x64-beta'])
+  assert.equal(all.links.length, 3)
+  assert.doesNotMatch(all.summary, /not built/)
 })
 
 test('every Electron build is checked against the source before its downloads are uploaded', () => {
