@@ -2,6 +2,8 @@
 
 ## Status
 
+Amended on 2026-12-28 by [ADR 0053](0053-retire-electron.md). Electron tags no longer start a build. The version tests stay.
+
 Accepted — 2026-11-04 (Lex's lead, fleet-lead), after Lex asked for the 0.6.1 release to wait for a manual build and his own try-out.
 
 ## Context

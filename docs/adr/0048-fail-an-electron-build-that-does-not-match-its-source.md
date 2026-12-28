@@ -2,6 +2,8 @@
 
 ## Status
 
+Amended on 2026-12-28 by [ADR 0053](0053-retire-electron.md). Only the manual Electron workflow packages and checks Electron.
+
 Accepted, 2026-12-20 (TOOLS-33). Adds to ADR 0041 and 0047 and changes neither.
 
 ## Context

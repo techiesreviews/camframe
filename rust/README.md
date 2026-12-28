@@ -4,17 +4,16 @@ The Rust app's Phosphor icon assets use the MIT license; their copyright notice 
 terms are in the included LICENSE.txt (downloads) and the repository [LICENSE](https://github.com/techiesreviews/camframe/blob/dev/LICENSE). The older Electron icons retain their own notice.
 
 CamFrame rebuilt in Rust with GPUI: the floating camera bubble, for Windows (`camframe-rust.exe`)
-and macOS (`CamFrame Rust.app`, beta until a person has tried it). It is being built feature by
-feature to match CamFrame 0.9.0 (TOOLS-393); this file lists what works so far.
+and macOS (`CamFrame Rust.app`, beta until a person has tried it). This is the current CamFrame. Electron 0.9.0 is retired
+and stays as the comparison for our checks ([ADR 0053](../docs/adr/0053-retire-electron.md)).
 
 - **Runs beside CamFrame 0.9.0.** It keeps its own Preferences in a "CamFrame Rust" folder next to
   0.9.0's "CamFrame" folder (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS). On
-  its first start it copies 0.9.0's Preferences once; 0.9.0's file is only read, never changed.
+  its first start with no Rust file it copies a valid 0.9.0 Preferences file once. It leaves the original and its backup alone.
   The camera frame starts at 0 px, white. Imported settings and earlier Rust test settings reset
   only that frame once; a frame chosen afterwards survives restarts (ADR 0043).
 - **Unsigned downloads, released beside 0.9.0.** Each version is a GitHub release named
-  `rust-v<version>` (ADR 0046); CamFrame 0.9.0 stays the main download, and nothing updates
-  itself. The macOS app carries only the ad-hoc signature Apple Silicon needs to start a program.
+  `rust-v<version>` (ADR 0046); nothing updates itself. The macOS app carries only the ad-hoc signature Apple Silicon needs to start a program.
 
 ## What works now
 
@@ -103,8 +102,7 @@ lives in the window that disappears (ADR 0049).
 CI produces a Windows per-user NSIS installer and a single-file Portable executable, and Mac DMG
 and ZIP downloads for both ARM and Intel, with a separate identity from 0.9.0. Installation and
 uninstallation do not remove 0.9.0 or either settings folder. These test builds publish nothing; a
-`rust-v<version>` tag runs the same jobs and publishes their installers as a release. Replacing
-0.9.0 and cleaning up its old login entry are a later decision.
+`rust-v<version>` tag runs the same jobs and publishes their installers as a release. Rust leaves any old login entry alone.
 
 Real camera quality, hot-plug recovery and effect appearance still need Windows and Mac hardware
 checks; Linux tests exercise the portable rules and drawing inputs. Decoding and resampling run
@@ -133,8 +131,8 @@ the native device's stable id afterwards.
   screen pixels: everything around each shape is see-through, hovering shows the toolbar and
   handles, the empty corner and the room beside the toolbar let clicks through, real clicks on the Shape button switch the shape
   with the centre kept, the last shape is saved in the app's own Preferences file, and on macOS
-  the bubble stays visible with another app active and moves when dragged. They also measure size,
-  start time and memory against CamFrame 0.9.0 and upload the unsigned builds.
+  the bubble stays visible with another app active and moves when dragged. They upload unsigned builds. Windows also downloads the 0.9.0 Portable app
+  to compare size, start time and memory.
 - Command-line options for the checks: `--demo-pattern` (a moving test picture instead of the
   camera, and the 1 to 4 keys switch shapes), `--position x,y` (open there and never save the
   place), `--metrics-file path` and `--settings-dir path`.
@@ -185,7 +183,7 @@ no additional high-contrast outline; its frame is controlled by the Frame settin
 
 `kit parity <output> <native captures>` captures the unchanged 0.9.0 Electron source beside the
 Rust app on each CI desktop. It extracts the resolved `v0.9.0` tag into a temporary folder, so
-Electron maintenance fixes do not change the baseline. The test-only `--demo-pattern --settings-panel` values are `camera`,
+the baseline stays fixed. The test-only `--demo-pattern --settings-panel` values are `camera`,
 `style`, `style-glow`, `style-blur`, `scenes`, `scenes-list`, `small-menu` and `large-menu`.
 The latter two show the 180 px Portrait and 640 px Landscape toolbar. Native text/icon pixel
 checks reject blank selected tabs and missing toolbar icons. Synthetic video sources differ;

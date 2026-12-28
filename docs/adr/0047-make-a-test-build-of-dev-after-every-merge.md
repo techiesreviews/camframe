@@ -2,6 +2,8 @@
 
 ## Status
 
+Amended on 2026-12-28 by [ADR 0053](0053-retire-electron.md). Only Rust builds automatically on dev.
+
 Accepted — 2026-12-20 (TOOLS-142). Adds to ADR 0041, 0042 and 0046 and changes none of them.
 
 ## Context

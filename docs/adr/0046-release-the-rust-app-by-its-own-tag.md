@@ -2,6 +2,8 @@
 
 ## Status
 
+Amended on 2026-12-28 by [ADR 0053](0053-retire-electron.md). Electron releases have stopped. Changing Latest remains a separate release step.
+
 Accepted — 2026-12-02 (TOOLS-393). Extends ADR 0041 and amends ADR 0042: CI may now publish a
 Rust release, but only from a `rust-v` tag push (ADR 0042 said CI makes "never a release, tag or
 production update"), and ADR 0042's person-checked release gates apply as set out below. The

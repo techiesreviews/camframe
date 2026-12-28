@@ -1,5 +1,7 @@
 # Product specification: CamFrame unreleased after v0.4.3
 
+> This guide describes the retired Electron app. See [CamFrame in Rust](../rust/README.md) for the current app and [ADR 0053](adr/0053-retire-electron.md) for what stays.
+
 ## Product promise
 
 CamFrame is a small Electron desktop application for Windows and macOS that keeps a live camera surface available as a movable presentation layer above other applications. The product favors direct manipulation and unobtrusive controls over a conventional, permanently visible application window.

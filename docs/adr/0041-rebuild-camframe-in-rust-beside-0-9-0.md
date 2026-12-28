@@ -2,6 +2,8 @@
 
 ## Status
 
+Amended on 2026-12-28 by [ADR 0053](0053-retire-electron.md). Rust is now CamFrame. The separate settings folders stay.
+
 Accepted — 2026-11-21 (Lex, Orbit TOOLS-393: the plan and his answers to its questions). Builds on the Windows trial (TOOLS-391) and the macOS check (TOOLS-394), recorded in `docs/experiments/2026-11-21-rust-gpui-bubble-macos.md`.
 
 ## Context

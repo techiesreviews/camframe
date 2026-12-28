@@ -1,5 +1,7 @@
 # Visual specification
 
+> This guide describes the retired Electron app. See [CamFrame in Rust](../rust/README.md) for the current app and [ADR 0053](adr/0053-retire-electron.md) for what stays.
+
 This file records the reachable visual system based on v0.4.3 at commit `fe8e6c6`, plus the current unreleased Overlay behavior. CSS remains the pixel-level implementation evidence; these values are the minimum contract for a source-independent reconstruction.
 
 ## Reachable Overlay coordinate system

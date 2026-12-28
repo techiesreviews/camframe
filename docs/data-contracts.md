@@ -1,5 +1,7 @@
 # Data and interface contracts
 
+> This guide describes the retired Electron app. See [CamFrame in Rust](../rust/README.md) for the current app and [ADR 0053](adr/0053-retire-electron.md) for what stays.
+
 ## Preferences schema
 
 Preferences are the only durable application state. `sanitizeSettings()` always starts from defaults, selectively accepts known values, deep-copies nested objects, and drops unknown keys. The current schema version is 15.
