@@ -36,7 +36,7 @@ const versionCopies = [
   ['rust/packaging/release-notes.md', /CamFrame-Rust-(?:Setup-|Portable-)?([^-]+)-(?:Windows|macOS)-/g]
 ]
 
-// The `on: push: tags:` list of a workflow, written as a block list (`- 'v*'` lines) as both release workflows do.
+// The `on: push: tags:` list of a workflow, written as a block list (`- 'v*'` lines) as release-rust.yml does.
 const tagFilters = (workflow) => {
   const lines = workflow.split('\n')
   const on = lines.indexOf('on:')
@@ -112,13 +112,15 @@ test('every hand-written copy of the Rust version matches rust/Cargo.toml', () =
 test('the Electron and Rust release workflows never fire on each other\'s tags', () => {
   const electron = tagFilters(read('.github/workflows/build-desktop.yml'))
   const rust = tagFilters(releaseWorkflow)
-  assert.deepEqual(electron, ['v*'], 'build-desktop.yml tag filters')
+  const desktop = read('.github/workflows/build-desktop.yml')
+  assert.match(desktop, /^on:\n  workflow_dispatch:\n\npermissions:\n  contents: read$/m)
+  assert.deepEqual(electron, [], 'manual Electron builds only')
   assert.deepEqual(rust, ['rust-v*'], 'release-rust.yml tag filters')
   const rustTag = `rust-v${version}`
   const electronTag = `v${JSON.parse(read('package.json')).version}`
   assert.ok(rust.some((filter) => tagMatches(filter, rustTag)), `release-rust.yml fires on ${rustTag}`)
   assert.ok(!electron.some((filter) => tagMatches(filter, rustTag)), `build-desktop.yml does not fire on ${rustTag}`)
-  assert.ok(electron.some((filter) => tagMatches(filter, electronTag)), `build-desktop.yml fires on ${electronTag}`)
+  assert.ok(!electron.some((filter) => tagMatches(filter, electronTag)), `build-desktop.yml does not fire on ${electronTag}`)
   assert.ok(!rust.some((filter) => tagMatches(filter, electronTag)), `release-rust.yml does not fire on ${electronTag}`)
 })
 
@@ -146,7 +148,7 @@ test('release-rust.yml checks first, builds with the test-build jobs and publish
   assert.match(release, /^ {6}contents: write$/m, 'only the release job may write')
   assert.equal(releaseWorkflow.match(/contents: write/g).length, 1, 'no other job may write')
   assert.match(release, /gh release create "\$GITHUB_REF_NAME"/)
-  assert.match(release, /--latest=false/, 'Electron stays the latest release until Lex decides otherwise (ADR 0041)')
+  assert.match(release, /--latest=false/, 'Changing Latest is a separate release step (ADR 0053)')
   assert.doesNotMatch(releaseWorkflow, /run: npm (test|run)/, 'Electron\'s tag hold refuses rust-v tags')
 })
 
