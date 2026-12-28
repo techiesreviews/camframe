@@ -40,3 +40,17 @@ Agent Kit doctor passed 12 checks. The affected Node run passed 14 and skipped o
 Rust formatting and Clippy passed. Rust passed 170 tests and ignored the manual timing
 probe. The full Node suite passed 574 and skipped two checks that need release tags.
 No browser, Electron or hardware run was part of these checks.
+
+## After the second review
+
+The counts above are from before this round. Two tests failed on GitHub's Mac, which asks for less
+motion: `full_level_follows_mode_until_exit_finishes` and `full_scene_manual`. They need the exit
+animation, so they now turn motion on. The app itself was right. A new test checks that a Scene cue
+in Compact says only the Scene's name.
+
+The Mac check has a `--self-test`. It shows that a toolbar that stays, or a picture that never comes,
+still fails after the longer wait, and that a toolbar that hides late passes. It uses made-up
+colours. A real toolbar kept on the screen on purpose was not tried.
+
+Not proven on a real desktop: Full screen while Always on top is off. Every start turns that switch
+on, and the desktop checks do not turn it off. The `full_level_*` tests cover it in a test window.

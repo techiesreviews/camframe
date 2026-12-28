@@ -26,6 +26,8 @@ func argument(_ name: String) -> String? {
     return args[i + 1]
 }
 
+if CommandLine.arguments.contains("--self-test") { exit(selfTest()) }
+
 guard let exePath = argument("--exe"), let outDir = argument("--out") else {
     FileHandle.standardError.write("usage: verify-macos --exe <path> --out <dir>\n".data(using: .utf8)!)
     exit(2)
@@ -142,6 +144,34 @@ func lastProblem(within seconds: Double, _ check: () -> String?) -> (text: Strin
         problem = check()
     }
     return (problem, Int(Date().timeIntervalSince(start) * 1000))
+}
+
+/// What is wrong with the strip above the landscape camera, where the toolbar was. `nil` when only
+/// the backdrop is left. No picture is a problem too.
+func toolbarStripProblem(_ strip: RGB?, _ backdrop: RGB) -> String? {
+    guard let strip else { return "no capture" }
+    return strip.near(backdrop) ? nil : "toolbar still shown"
+}
+
+/// Proves without a screen that the wait for the toolbar passes when it hides late and still fails
+/// when it stays or when no picture arrives. Run with `--self-test`.
+func selfTest() -> Int32 {
+    let backdrop = RGB(r: 255, g: 0, b: 255)
+    let toolbar = RGB(r: 24, g: 24, b: 27)
+    let stays = lastProblem(within: 0.6) { toolbarStripProblem(toolbar, backdrop) }
+    let missing = lastProblem(within: 0.6) { toolbarStripProblem(nil, backdrop) }
+    var looks = 0
+    let late = lastProblem(within: 2.5) {
+        looks += 1
+        return toolbarStripProblem(looks < 3 ? toolbar : backdrop, backdrop)
+    }
+    let results = [
+        ("a toolbar that stays fails", stays.text == "toolbar still shown" && stays.ms >= 600),
+        ("a missing picture fails", missing.text == "no capture" && missing.ms >= 600),
+        ("a toolbar that hides late passes", late.text == nil && looks == 3),
+    ]
+    for (name, ok) in results { log("\(ok ? "ok" : "FAILED"): \(name)") }
+    return results.allSatisfy { $0.1 } ? 0 : 1
 }
 
 func postMouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left) {
@@ -413,9 +443,9 @@ func checks() -> Int32 {
     // The toolbar hides a moment after the pointer leaves. GitHub's Macs sometimes pause for about two
     // seconds (KG-21), so give it the same patience as above. A toolbar that stays still fails below.
     let landscapeWait = lastProblem(within: 2.5) {
-        guard let shot = capture(around: bubble.bounds, name: "landscape") else { return "no capture" }
-        return shot.at(bubble.bounds, 162, 60).near(backdrop) ? nil : "toolbar still shown"
+        toolbarStripProblem(capture(around: bubble.bounds, name: "landscape")?.at(bubble.bounds, 162, 60), backdrop)
     }
+    if let text = landscapeWait.text { failures.append("landscape: \(text)") }
     log("Landscape without toolbar: \(landscapeWait.text ?? "yes") after \(landscapeWait.ms) ms, pointer at \(pointerPlace())")
     if let shot = capture(around: bubble.bounds, name: "landscape") {
         pixels["landscape.top"] = "\(expectClear(shot, "landscape top strip", 162, 60, backdrop))"

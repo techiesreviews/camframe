@@ -329,6 +329,8 @@ mod tests {
         use serde_json::json;
         let (view, cx) = overlay("level", cx);
         view.update_in(cx, |this, window, cx| {
+            // A Mac may ask for less motion, as GitHub's do. This test needs the exit animation.
+            cx.set_reduce_motion(false);
             this.patch_settings(json!({"alwaysOnTop":false}), window, cx);
             assert_eq!(this.presentation.applied_on_top, Some(false));
             this.set_fullscreen(true, window, cx);
@@ -393,6 +395,8 @@ mod tests {
         };
         let (view, cx) = overlay(name, cx);
         view.update_in(cx, |this, window, cx| {
+            // A Mac may ask for less motion, as GitHub's do. This test needs the exit animation.
+            cx.set_reduce_motion(false);
             this.settings = this.settings.with_patch(&serde_json::json!({"presets":[
                 {"id":"desk","name":"Desk","settings":{"size":210,"position":{"x":80,"y":90},"mirror":false}},
                 {"id":"free","name":"Free","settings":{"size":230,"shape":"portrait"}}
@@ -453,6 +457,19 @@ mod tests {
             this.presentation.compact.as_mut().unwrap().x = -20000;
             this.set_fullscreen(false, window, cx);
             assert!(geometry::is_on_screen(this.presentation.transition.unwrap().1, &super::super::work_areas(cx).0));
+        });
+    }
+
+    #[gpui::test]
+    fn a_scene_cue_in_compact_says_only_the_scene(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("compact-cue", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.settings = this
+                .settings
+                .with_patch(&serde_json::json!({"presets":[{"id":"free","name":"Free","settings":{"size":230}}]}));
+            let (status, reply) = this.run_link_command("cue", &serde_json::json!({"scene":"Free"}), window, cx);
+            assert_eq!(status, 200, "{reply}");
+            assert_eq!(this.announcer.text(), "Free");
         });
     }
 
