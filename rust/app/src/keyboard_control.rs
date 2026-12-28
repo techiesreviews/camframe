@@ -280,7 +280,14 @@ fn scroll_shift(control: (f32, f32), view: (f32, f32)) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::{
+        cell::RefCell,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Instant,
+    };
 
     use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
@@ -295,6 +302,21 @@ mod tests {
         assert_eq!(scroll_shift((90.0, 120.0), view), 22.0);
         assert_eq!(scroll_shift((390.0, 420.0), view), -32.0);
         assert_eq!(scroll_shift((300.0, 900.0), view), -188.0);
+    }
+
+    /// Stops a test picture when the test's own thread ends. GPUI never drops a test window and never
+    /// runs `on_quit` here, so every picture would keep drawing until all tests end. Together they slow
+    /// a small computer down until other tests time out.
+    struct StopPicture(Arc<AtomicBool>);
+
+    impl Drop for StopPicture {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    thread_local! {
+        static PICTURES: RefCell<Vec<StopPicture>> = const { RefCell::new(Vec::new()) };
     }
 
     /// The real Overlay in a test window, with the test picture and the guide closed.
@@ -325,9 +347,7 @@ mod tests {
             }
             this._worker.stop_flag()
         });
-        // The test window itself is never dropped. Without this, every test picture keeps drawing until
-        // all tests end, and together they slow a small computer down until other tests time out.
-        cx.on_quit(move || stop.store(true, std::sync::atomic::Ordering::Relaxed));
+        PICTURES.with_borrow_mut(|pictures| pictures.push(StopPicture(stop)));
         cx.run_until_parked();
         (view, cx)
     }
