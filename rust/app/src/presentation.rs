@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct Presentation {
     pub fullscreen: bool,
     pub compact: Option<Rect>,
+    // A placed Scene changes the return target, but a later unplaced Scene still uses this origin.
+    pub before_fullscreen: Option<Point>,
     pub transition: Option<(Rect, Rect, Instant)>,
     pub surface_transition: Option<(f64, Instant)>,
     pub toolbar: camframe_core::interaction::FullscreenToolbar,
@@ -110,7 +112,7 @@ impl BubbleOverlay {
             cx.notify();
         }
         let (areas, primary) = work_areas(cx);
-        if areas != self.presentation.areas {
+        if areas != self.presentation.areas && self.presentation.transition.is_none() {
             self.presentation.areas = areas.clone();
             if !self.presentation.fullscreen && self.presentation.transition.is_none() {
                 let current = self.guide_base_bounds(window);
@@ -152,7 +154,9 @@ impl BubbleOverlay {
         }
         self.framing = false;
         let target = if fullscreen {
-            self.presentation.compact = Some(self.current_bounds(window));
+            let compact = self.presentation.transition.map_or_else(|| self.current_bounds(window), |(_, to, _)| to);
+            self.presentation.before_fullscreen = Some(compact.origin());
+            self.presentation.compact = Some(compact);
             window.display(cx).map(|display| rect_of(display.bounds())).unwrap_or(work_areas(cx).1)
         } else {
             let (areas, primary) = work_areas(cx);

@@ -324,6 +324,117 @@ mod tests {
         (view, cx)
     }
 
+    fn full_scene_case(cx: &mut TestAppContext, name: &str, cue: Option<serde_json::Value>) {
+        use camframe_core::{
+            geometry,
+            settings::{Point, Shape},
+        };
+        let (view, cx) = overlay(name, cx);
+        view.update_in(cx, |this, window, cx| {
+            this.settings = this.settings.with_patch(&serde_json::json!({"presets":[
+                {"id":"desk","name":"Desk","settings":{"size":210,"position":{"x":80,"y":90},"mirror":false}},
+                {"id":"free","name":"Free","settings":{"size":230,"shape":"portrait"}}
+            ]}));
+            this.set_fullscreen(true, window, cx);
+            let original = this.presentation.compact.unwrap();
+            let entry = this.presentation.transition;
+            this.apply_scene_at(0, window, cx);
+            assert!(this.presentation.fullscreen, "manual Scene must stay full before {name}");
+            assert_eq!(this.presentation.transition, entry);
+            assert!(!this.settings.mirror);
+            assert_eq!(this.settings.position, Some(Point { x: 80, y: 90 }));
+            if let Some(body) = cue {
+                if name == "stored" {
+                    this.settings.prompter_face_small = "scene:free".into();
+                }
+                let kind = if body["apply"] == true { "scenes" } else { "cue" };
+                let (status, reply) = this.run_link_command(kind, &body, window, cx);
+                assert_eq!(status, 200, "{reply}");
+                assert_eq!(reply["view"]["mode"], "compact");
+                assert!(!this.presentation.fullscreen);
+                if name == "stored" || name == "unplaced" {
+                    assert_eq!(this.settings.position, Some(original.origin()));
+                    assert_eq!(this.settings.size, 230);
+                }
+                return;
+            }
+            this.set_fullscreen(false, window, cx);
+            assert_eq!(
+                this.presentation.transition.unwrap().1,
+                geometry::window_size(Shape::Circle, 210).at(Point { x: 80, y: 90 })
+            );
+            this.apply_scene_at(1, window, cx);
+            assert_eq!(this.presentation.transition.unwrap().1.origin(), original.origin());
+            this.set_fullscreen(true, window, cx);
+            this.apply_scene_at(0, window, cx);
+            this.set_overlay_visible(false, window, cx);
+            this.apply_scene_at(1, window, cx);
+            assert!(!this.settings.overlay_visible);
+            assert!(this.presentation.fullscreen);
+            this.set_overlay_visible(true, window, cx);
+            this.set_fullscreen(false, window, cx);
+            let target = this.presentation.transition.unwrap().1;
+            assert_eq!(target, geometry::window_size(Shape::Portrait, 230).at(original.origin()));
+            this.apply_scene_at(0, window, cx);
+            assert_eq!(this.presentation.transition.unwrap().1.origin(), Point { x: 80, y: 90 });
+            this.set_fullscreen(true, window, cx);
+            assert_eq!(this.presentation.compact.unwrap().origin(), Point { x: 80, y: 90 });
+            // The return display disappeared while the camera filled another one.
+            this.presentation.compact.as_mut().unwrap().x = -20000;
+            this.set_fullscreen(false, window, cx);
+            assert!(geometry::is_on_screen(this.presentation.transition.unwrap().1, &super::super::work_areas(cx).0));
+        });
+    }
+
+    #[gpui::test]
+    fn full_scene_manual(cx: &mut TestAppContext) {
+        full_scene_case(cx, "manual", None);
+    }
+
+    #[gpui::test]
+    fn full_scene_small(cx: &mut TestAppContext) {
+        full_scene_case(cx, "small", Some(serde_json::json!({"size":"small"})));
+    }
+
+    #[gpui::test]
+    fn full_scene_corner(cx: &mut TestAppContext) {
+        full_scene_case(cx, "corner", Some(serde_json::json!({"size":"small","position":"top-left"})));
+    }
+
+    #[gpui::test]
+    fn full_scene_pixels(cx: &mut TestAppContext) {
+        full_scene_case(cx, "pixels", Some(serde_json::json!({"size":200})));
+    }
+
+    #[gpui::test]
+    fn full_scene_point(cx: &mut TestAppContext) {
+        full_scene_case(cx, "point", Some(serde_json::json!({"size":210,"position":{"x":100,"y":150}})));
+    }
+
+    #[gpui::test]
+    fn full_scene_placed(cx: &mut TestAppContext) {
+        full_scene_case(cx, "placed", Some(serde_json::json!({"scene":"Desk"})));
+    }
+
+    #[gpui::test]
+    fn full_scene_unplaced(cx: &mut TestAppContext) {
+        full_scene_case(cx, "unplaced", Some(serde_json::json!({"scene":"Free"})));
+    }
+
+    #[gpui::test]
+    fn full_scene_stored(cx: &mut TestAppContext) {
+        full_scene_case(cx, "stored", Some(serde_json::json!({"size":"small"})));
+    }
+
+    #[gpui::test]
+    fn full_scene_save(cx: &mut TestAppContext) {
+        full_scene_case(
+            cx,
+            "save",
+            Some(serde_json::json!({"name":"Saved","size":210,"position":"right","apply":true})),
+        );
+    }
+
     /// The name of the control that has focus; empty when the Overlay itself has it.
     fn focused(view: &Entity<BubbleOverlay>, cx: &mut VisualTestContext) -> String {
         view.update_in(cx, |this, window, cx| {
