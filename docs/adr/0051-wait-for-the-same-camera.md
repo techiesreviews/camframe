@@ -29,7 +29,15 @@ worse than no picture.
 
 ## Rust extension, 2026-12-28
 
-CamFrame Rust follows the same rule. It treats the first device in the native list as the default.
+CamFrame Rust keeps the saved camera across launches, as version 0.1.2 did. Electron clears a
+missing choice. Rust waits through empty scans. When the list has cameras but the saved one
+is missing, Rust uses the first device as the default for this run only. Once it opens, Rust
+waits for that actual camera if it drops out. The next launch tries the saved choice again.
+
+Choosing the running camera in the menu or applying a Scene that names it keeps the stream
+open. A quality change goes to that stream. If a rapid switch back finds the camera still
+busy, CamFrame retries after one second.
+
 A camera may return under a new path. When the old path is missing, CamFrame accepts a name
 only if exactly one device matches it. Two devices with that name leave CamFrame waiting.
 A single different camera with the same name is indistinguishable by this rule.

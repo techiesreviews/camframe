@@ -384,6 +384,35 @@ mod tests {
     }
 
     #[gpui::test]
+    fn menu_and_snapshot_scene_send_their_camera_and_quality(cx: &mut TestAppContext) {
+        use crate::camera::lock_unpoisoned;
+        let (view, cx) = overlay("camera-choice", cx);
+        view.update_in(cx, |this, window, cx| {
+            let saved = this
+                .settings
+                .with_patch(&serde_json::json!({"cameraId":"old","cameraLabel":"Desk","overlayResolution":"720p"}));
+            let (settings, _) = camframe_core::scenes::save_look(&saved, "Desk", "desk").unwrap();
+            this.settings = settings;
+            let index = this.settings.presets.iter().position(|scene| scene.id == "desk").unwrap();
+            this.patch_settings(
+                serde_json::json!({"cameraId":"new","cameraLabel":"Desk","overlayResolution":"1080p"}),
+                window,
+                cx,
+            );
+            let menu = lock_unpoisoned(&this.slot.request).clone();
+            assert_eq!(menu.device, "new");
+            assert_eq!(menu.resolution, camframe_core::settings::Resolution::R1080);
+            assert_eq!(menu.choice, 1);
+            this.apply_scene_at(index, window, cx);
+            let scene = lock_unpoisoned(&this.slot.request).clone();
+            assert_eq!(scene.device, "old");
+            assert_eq!(scene.label, "Desk");
+            assert_eq!(scene.choice, menu.choice);
+            assert_eq!(scene.resolution, camframe_core::settings::Resolution::R720);
+        });
+    }
+
+    #[gpui::test]
     fn framing_keys_pan_zoom_and_reset(cx: &mut TestAppContext) {
         let (view, cx) = overlay("framing", cx);
         cx.simulate_keystrokes("+");

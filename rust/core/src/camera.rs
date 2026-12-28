@@ -47,6 +47,9 @@ impl Selection {
 /// Only a missing saved choice on first use can fall back to the default.
 /// Once a camera has opened, even the default has a specific identity.
 fn choose_device(devices: &[Device], requested: &Device, pinned: Option<&Device>) -> DeviceChoice {
+    if devices.is_empty() {
+        return DeviceChoice::Wait;
+    }
     let target = pinned.unwrap_or(requested);
     if !target.id.is_empty() {
         if let Some(index) = devices.iter().position(|device| device.id == target.id) {
@@ -64,7 +67,7 @@ fn choose_device(devices: &[Device], requested: &Device, pinned: Option<&Device>
         if pinned.is_none() {
             return DeviceChoice::UseDefault;
         }
-    } else if pinned.is_none() && !devices.is_empty() {
+    } else if pinned.is_none() {
         return DeviceChoice::Open(0);
     }
     DeviceChoice::Wait
@@ -125,7 +128,14 @@ mod tests {
         assert_eq!(choose_device(&[other(), desk("new")], &saved, None), Open(1));
         assert_eq!(choose_device(&[other(), desk("new"), desk("third")], &saved, None), UseDefault);
         assert_eq!(choose_device(&[other()], &saved, None), UseDefault);
-        assert_eq!(choose_device(&[], &saved, None), UseDefault);
+        assert_eq!(choose_device(&[], &saved, None), Wait);
+        let mut run = Selection::new(saved.clone());
+        assert_eq!(run.choose(&[]), Wait);
+        assert_eq!(run.choose(&[other(), saved.clone()]), Open(1));
+        assert_eq!(run.choose(&[other()]), UseDefault);
+        run.attempted(&other(), true);
+        assert_eq!(run.choose(std::slice::from_ref(&saved)), Wait);
+        assert_eq!(Selection::new(saved.clone()).choose(&[other(), saved]), Open(1));
         assert_eq!(choose_device(&[], &Device::default(), None), Wait);
         assert_eq!(choose_device(&[other()], &Device::default(), None), Open(0));
     }
