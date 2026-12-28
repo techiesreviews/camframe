@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -59,6 +59,25 @@ const downloadList = (t, artifacts) => {
   const summary = readFileSync(join(dir, 'summary'), 'utf8')
   return { summary, links: summary.split('\n').filter((line) => line.startsWith('- ')) }
 }
+
+test('a test build has the time in its file names and a release keeps its own names', { skip: process.platform === 'win32' }, (t) => {
+  const steps = ['rust-windows.yml', 'rust-macos.yml'].map((name) => {
+    const step = workflow(name).match(/ {6}- name: Name the test files\n([\s\S]*?)\n\n( {6}- name: Upload the \w+ build)\n/)
+    assert.ok(step, `${name} names the files just before the upload`)
+    assert.match(step[1], /^ {8}if: github\.ref_type != 'tag'$/m)
+    return step[1].split('run: |\n')[1].replace(/^ {10}/gm, '')
+  })
+  assert.equal(steps[0], steps[1])
+  const dir = mkdtempSync(join(tmpdir(), 'names-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'dist'))
+  for (const name of ['CamFrame-Rust-Portable-1.0.0-Windows-x64.exe', 'README.txt']) writeFileSync(join(dir, 'dist', name), '')
+  const result = spawnSync('bash', ['-e', '-c', steps[0]], { cwd: dir, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const [readme, app] = readdirSync(join(dir, 'dist')).toSorted()
+  assert.equal(readme, 'README.txt')
+  assert.match(app, /^Test-\d{4}-\d\d-\d\d-\d{4}-CamFrame-Rust-Portable-1\.0\.0-Windows-x64\.exe$/)
+})
 
 test('the download list shows only available Rust downloads and says when one is missing', { skip: process.platform === 'win32' }, (t) => {
   const { summary, links } = downloadList(t, ['camframe-parity-windows', 'camframe-windows-x64', 'camframe-rust-windows-x64'])
