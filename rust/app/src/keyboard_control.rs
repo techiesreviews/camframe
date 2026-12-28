@@ -425,6 +425,15 @@ mod tests {
 
     #[gpui::test]
     fn unavailable_clears_the_picture_glow_and_drag(cx: &mut TestAppContext) {
+        status_clears_the_picture(CameraStatus::Unavailable("Disconnected".into()), cx);
+    }
+
+    #[gpui::test]
+    fn starting_another_camera_clears_the_picture_glow_and_drag(cx: &mut TestAppContext) {
+        status_clears_the_picture(CameraStatus::Starting, cx);
+    }
+
+    fn status_clears_the_picture(status: CameraStatus, cx: &mut TestAppContext) {
         use crate::camera::{CameraSlot, lock_unpoisoned};
         let (view, cx) = overlay("lost-picture", cx);
         let before = view.update_in(cx, |this, window, cx| {
@@ -443,7 +452,7 @@ mod tests {
                 position,
                 this.framing_view(window).unwrap(),
             ));
-            *lock_unpoisoned(&this.slot.status) = Some(CameraStatus::Unavailable("Disconnected".into()));
+            *lock_unpoisoned(&this.slot.status) = Some(status);
             this.pull_camera_update(window, cx);
             assert!(
                 this.frame.is_none()

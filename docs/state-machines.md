@@ -68,14 +68,16 @@ The capture loop in `rust/app/src/camera.rs` asks `Selection` in `rust/core/src/
 | Starting | First nonempty scan | Try the saved path, then a unique name. If neither matches, use the default for this run. Electron clears the saved choice. Rust keeps it for next time. |
 | Opening | Camera opens | Remember its actual path and name, even for the default. Show its frames. |
 | Opening | Camera busy | Retry every second. An unopened default follows the first camera in the list. An explicit choice waits for that device. |
-| Live | Camera disappears or reads keep failing | Discard the picture and glow, show the error and wait for the same camera. |
+| Live | Camera disappears, or its frames cannot be read or decoded | Discard the picture and glow, say that the camera was disconnected and wait for the same camera. |
 | Waiting | Retry | Open the same path or a unique name match. Keep waiting if neither matches. |
 | Opening or waiting | Permission refused | Show the permission message and stop timed attempts. |
 | Live | Menu or Scene names the running camera | Keep its stream and apply any new quality in place. |
-| Any | Person picks a different camera | Drop the previous camera's channel and try the choice on the next pass. |
+| Any | Person or Scene picks a different camera | Drop the previous camera's channel, discard its picture and glow, show "Starting camera." and try the choice on the next pass. |
 
 The tests `first_start_matches_a_saved_name_only_once_or_returns_to_default`,
 `menu_and_scene_reuse_the_returned_camera_and_retry_a_quick_switch_back`,
-`busy_then_freed_and_a_new_choice_while_waiting` and
+`busy_then_freed_and_a_new_choice_while_waiting`,
+`starting_another_camera_clears_the_picture_glow_and_drag`,
+`a_running_camera_whose_frames_stop_decoding_says_first_that_it_was_disconnected` and
 `a_stalled_read_does_not_hold_up_reconnection_busy_retries_or_a_new_choice`
 cover these moves with invented devices. See [ADR 0051](adr/0051-wait-for-the-same-camera.md).

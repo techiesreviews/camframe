@@ -521,7 +521,7 @@ impl BubbleOverlay {
             }
         }
         if let Some(status) = lock_unpoisoned(&self.slot.status).take() {
-            if matches!(status, CameraStatus::Unavailable(_)) {
+            if matches!(status, CameraStatus::Starting | CameraStatus::Unavailable(_)) {
                 self.framing_drag = None;
                 self.frame_sizes = None;
                 for image in [self.frame.take(), self.halo.take()].into_iter().flatten() {

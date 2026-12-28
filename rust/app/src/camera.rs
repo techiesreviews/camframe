@@ -261,9 +261,14 @@ impl FailureCount {
 }
 
 fn camera_unavailable(slot: &CameraSlot, wake: &async_channel::Sender<()>, message: impl Into<String>) {
+    publish_without_picture(slot, wake, CameraStatus::Unavailable(message.into()));
+}
+
+/// Shows a status that goes with no picture, and drops the picture and glow not shown yet.
+fn publish_without_picture(slot: &CameraSlot, wake: &async_channel::Sender<()>, status: CameraStatus) {
     *lock_unpoisoned(&slot.frame) = None;
     *lock_unpoisoned(&slot.halo) = None;
-    publish_status(slot, wake, CameraStatus::Unavailable(message.into()));
+    publish_status(slot, wake, status);
 }
 
 /// Passes camera frames from the reading thread to the decoding thread. It holds one frame: a new
@@ -337,7 +342,7 @@ impl FrameHandoff {
 
     /// Starts a new camera session, when a camera is stopped, switched or opened. The frame not
     /// decoded yet is dropped, a frame being decoded is no longer shown, and bad frames are counted
-    /// from zero. The decoding thread shows frames and the failure message only while it holds the
+    /// from zero. The decoding thread shows frames only while it holds the
     /// same lock, so once this returns nothing from the earlier camera can reach the screen.
     fn start_new_session(&self) {
         let mut state = lock_unpoisoned(&self.state);
@@ -369,10 +374,9 @@ impl Drop for CloseOnDrop<'_> {
 
 /// Decodes one camera frame from camera session `session`, frames it for the camera surface and
 /// shows it. A frame that cannot be decoded counts towards giving up on the camera. At the limit
-/// the message shows at once; the reading thread stops the camera after its next read and reopens
-/// it. Until then frames are skipped and the limit stays reached, so a good frame cannot hide the
-/// message over a camera that is never reopened. A frame whose camera was stopped or switched
-/// while it was decoded is dropped, and so is the failure message it would cause.
+/// the capture loop, which knows whether this camera ever ran, stops it and shows the message
+/// within about 50 ms. Until then frames are skipped and the limit stays reached. A frame whose
+/// camera was stopped or switched while it was decoded is neither shown nor counted.
 fn decode_and_show(
     session: u64,
     frame: Buffer,
@@ -400,12 +404,7 @@ fn decode_and_show(
             state.bad_frames = 0;
             store_frame(slot, wake, framed, halo);
         }
-        None => {
-            state.bad_frames += 1;
-            if state.too_many_bad_frames() {
-                camera_unavailable(slot, wake, CAMERA_FAILED_MESSAGE);
-            }
-        }
+        None => state.bad_frames += 1,
     }
 }
 
@@ -438,10 +437,8 @@ fn judge_read<T>(read: Result<T, String>, too_many_bad_frames: bool, failures: &
 }
 
 /// Ends a quality switch on the same camera, whether the new quality worked or the old one was
-/// restored, and shows the camera as live. The new session comes first, so no frame or failure
-/// message from before the switch can follow the status. A failure message shown just before the
-/// switch belongs to the old mode: the switch clears the bad-frame count, so the camera is not
-/// reopened, and without this status the message would stay over a working camera.
+/// restored, and shows the camera as live. The new session comes first, so no frame from before
+/// the switch can follow the status, and bad frames of the old mode no longer count.
 fn finish_switch(handoff: &FrameHandoff, slot: &CameraSlot, wake: &async_channel::Sender<()>) {
     handoff.start_new_session();
     publish_status(slot, wake, CameraStatus::Live);
@@ -609,6 +606,8 @@ fn supervise_camera(
             } else {
                 driver = None;
                 handoff.start_new_session();
+                // The previous camera's picture must not stay up while the next one opens.
+                publish_without_picture(slot, wake, CameraStatus::Starting);
                 next_attempt = Instant::now();
                 quality_at = None;
                 *lock_unpoisoned(&slot.selected) = None;
@@ -1111,10 +1110,18 @@ mod tests {
                 *lock_unpoisoned(&slot.request) = scene.clone();
                 assert_eq!(changes.recv_timeout(timeout).unwrap(), scene);
                 assert!(seen.try_recv().is_err());
+                store_frame(
+                    &slot,
+                    &wake,
+                    frame_for_display(&generate_demo_pattern(2, 2, 0), OutputView::default()),
+                    Some(generate_demo_pattern(2, 2, 0)),
+                );
                 *lock_unpoisoned(&slot.request) =
                     CaptureRequest { choice: 2, device: "b".into(), label: "Other".into(), ..scene };
                 let (path, second, _) = seen.recv_timeout(timeout).unwrap();
                 assert_eq!(path, "b");
+                assert!(matches!(*lock_unpoisoned(&slot.status), Some(CameraStatus::Starting)));
+                assert!(lock_unpoisoned(&slot.frame).is_none() && lock_unpoisoned(&slot.halo).is_none());
                 second.send(DriverEvent::Opened).unwrap();
                 *lock_unpoisoned(&slot.request) = CaptureRequest { choice: 3, ..menu };
                 let (path, busy, _) = seen.recv_timeout(timeout).unwrap();
@@ -1189,6 +1196,49 @@ mod tests {
                 lock_unpoisoned(&slot.request).device = "b".into();
                 let (second, _) = seen.recv_timeout(Duration::from_millis(600)).unwrap();
                 assert_eq!(second, "b");
+            });
+            stop.store(true, Ordering::Relaxed);
+            worker.join().unwrap();
+            result.unwrap();
+        });
+    }
+
+    #[test]
+    fn a_running_camera_whose_frames_stop_decoding_says_first_that_it_was_disconnected() {
+        let slot = CameraSlot::default();
+        let (wake, updates) = async_channel::unbounded();
+        let stop = AtomicBool::new(false);
+        let handoff = FrameHandoff::default();
+        let bad = Buffer::new(nokhwa::utils::Resolution::new(2, 2), &[0; 4], FrameFormat::MJPEG);
+        let desk = nokhwa::utils::CameraInfo::new("Desk", "", "a", CameraIndex::Index(0));
+        *lock_unpoisoned(&slot.inventory) = Some(Ok(vec![desk]));
+        let (opened, seen) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                supervise_camera(&stop, &slot, &wake, &handoff, |_, _, _| {
+                    let (events, rx) = mpsc::sync_channel(1);
+                    let (quality, _) = mpsc::channel();
+                    opened.send(events).unwrap();
+                    Ok(Driver { events: rx, quality })
+                })
+            });
+            let result = std::panic::catch_unwind(|| {
+                let status = || {
+                    let until = Instant::now() + Duration::from_secs(3);
+                    while updates.try_recv().is_err() {
+                        assert!(Instant::now() < until);
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    lock_unpoisoned(&slot.status).take().unwrap()
+                };
+                let camera = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+                camera.send(DriverEvent::Opened).unwrap();
+                assert!(matches!(status(), CameraStatus::Live));
+                let session = lock_unpoisoned(&handoff.state).session;
+                for _ in 0..MAX_CONSECUTIVE_FAILURES {
+                    decode_and_show(session, bad.clone(), &handoff, &slot, &wake);
+                }
+                assert!(matches!(status(), CameraStatus::Unavailable(m) if m == CAMERA_LOST_MESSAGE));
             });
             stop.store(true, Ordering::Relaxed);
             worker.join().unwrap();
@@ -1389,17 +1439,13 @@ mod tests {
         assert!(lock_unpoisoned(&slot.status).is_none());
         decode_and_show(0, bad, &handoff, &slot, &wake);
         assert!(handoff.too_many_bad_frames(), "the limit is reached on the last allowed bad frame");
-        // The message shows at once, even if the camera then stops sending and the reading thread
-        // stays waiting for a frame.
-        let failed = |slot: &CameraSlot| matches!(lock_unpoisoned(&slot.status).as_ref(), Some(CameraStatus::Unavailable(message)) if message == CAMERA_FAILED_MESSAGE);
-        assert!(failed(&slot));
-        // A good frame after the limit must not hide the failure: the reading thread still stops and
-        // reopens the camera, which shows it as live again.
+        assert!(lock_unpoisoned(&slot.status).is_none(), "the capture loop chooses the message");
+        // A good frame after the limit is skipped: the capture loop still stops and reopens the
+        // camera, which shows it as live again.
         *lock_unpoisoned(&slot.frame) = None;
         decode_and_show(0, gray_buffer(50), &handoff, &slot, &wake);
         assert!(handoff.too_many_bad_frames(), "only the reading thread clears a reached limit");
-        assert!(lock_unpoisoned(&slot.frame).is_none(), "no frame is shown under the failure message");
-        assert!(failed(&slot));
+        assert!(lock_unpoisoned(&slot.frame).is_none(), "no frame is shown once the limit is reached");
         let mut failures = FailureCount::default();
         assert_eq!(
             judge_read(Ok(()), handoff.too_many_bad_frames(), &mut failures),
@@ -1520,10 +1566,9 @@ mod tests {
     }
 
     #[test]
-    fn a_quality_switch_after_the_failure_message_shows_the_camera_again() {
-        // The decoding thread reaches the bad-frame limit and shows the failure message just
-        // before the reading thread switches the quality. The switch clears the count, so the
-        // camera is never reopened; the switch itself must show the camera as live again.
+    fn a_quality_switch_after_too_many_bad_frames_shows_the_camera_again() {
+        // The decoding thread reaches the bad-frame limit just before the driver switches the
+        // quality. The switch clears the count, so frames of the new mode are shown.
         let slot = CameraSlot::default();
         let (wake, _woken) = async_channel::unbounded();
         let handoff = FrameHandoff::default();
@@ -1533,7 +1578,7 @@ mod tests {
             let (session, frame) = handoff.take().expect("a frame is waiting");
             decode_and_show(session, frame, &handoff, &slot, &wake);
         }
-        assert!(matches!(lock_unpoisoned(&slot.status).as_ref(), Some(CameraStatus::Unavailable(_))));
+        assert!(handoff.too_many_bad_frames());
         finish_switch(&handoff, &slot, &wake);
         handoff.put(gray_buffer(90));
         let (session, frame) = handoff.take().expect("a frame is waiting");
