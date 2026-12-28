@@ -21,7 +21,10 @@ pub struct SceneLibrary {
 
 pub struct ImportResult {
     pub library: SceneLibrary,
+    /// Valid entries in the 0.9.0 import window, including those without a free slot.
     pub imported_count: usize,
+    pub applied_count: usize,
+    pub skipped_count: usize,
 }
 
 /// Joiners, variation selectors and emoji tags: invisible, so two names with and without them look
@@ -43,7 +46,8 @@ fn with_scenes(settings: &Settings, scenes: &[Scene]) -> Settings {
     settings.with_patch(&json!({ "presets": scenes }))
 }
 
-fn merge_scenes(existing: &[Scene], imported: &[Scene]) -> Vec<Scene> {
+fn merge_scenes(existing: &[Scene], imported: &[Scene]) -> (Vec<Scene>, usize) {
+    let mut skipped = 0;
     let mut next = existing.to_vec();
     for scene in imported {
         if let Some(index) =
@@ -52,9 +56,11 @@ fn merge_scenes(existing: &[Scene], imported: &[Scene]) -> Vec<Scene> {
             next[index] = Scene { id: next[index].id.clone(), ..scene.clone() };
         } else if next.len() < SCENE_LIMIT {
             next.push(scene.clone());
+        } else {
+            skipped += 1;
         }
     }
-    sanitize_settings(&json!({ "presets": next })).presets
+    (sanitize_settings(&json!({ "presets": next })).presets, skipped)
 }
 
 /// `importScenes`: accepts an export object (`scenes`, or the older `presets`) or a bare array. The
@@ -75,13 +81,18 @@ pub fn import_scenes(library: &SceneLibrary, text: &str) -> Result<ImportResult,
     if imported.is_empty() {
         return Err(NO_VALID_SCENES.into());
     }
-    let scenes = merge_scenes(&library.settings.presets, &imported);
+    let (scenes, skipped) = merge_scenes(&library.settings.presets, &imported);
+    // The shared sanitizer considers only the first SCENE_LIMIT entries.
+    let beyond_limit =
+        source.as_array().into_iter().flatten().skip(SCENE_LIMIT).filter_map(crate::settings::sanitize_scene).count();
     Ok(ImportResult {
         library: SceneLibrary {
             settings: with_scenes(&library.settings, &scenes),
             active_scene_id: library.active_scene_id.clone(),
         },
         imported_count: imported.len(),
+        applied_count: imported.len() - skipped,
+        skipped_count: skipped + beyond_limit,
     })
 }
 
@@ -400,6 +411,23 @@ impl SceneEdits {
 mod tests {
     use super::*;
     use crate::settings::{LayoutSize, SceneLayout, Spot};
+
+    #[test]
+    fn import_counts_additions_replacements_and_skips() {
+        let scene = |i: usize| json!({"id":format!("id-{i}"), "name":format!("Scene {i}"), "settings":{}});
+        let existing: Vec<_> = (0..SCENE_LIMIT - 1).map(scene).collect();
+        let library =
+            SceneLibrary { settings: sanitize_settings(&json!({"presets":existing})), active_scene_id: String::new() };
+        let four = json!([scene(10), scene(11), scene(12), scene(13)]);
+        let result = import_scenes(&library, &four.to_string()).unwrap();
+        assert_eq!((result.imported_count, result.applied_count, result.skipped_count), (4, 1, 3));
+        assert_eq!(result.library.settings.presets.len(), SCENE_LIMIT);
+        let full = import_scenes(&result.library, &json!([scene(11), scene(0)]).to_string()).unwrap();
+        assert_eq!((full.applied_count, full.skipped_count), (1, 1));
+        let extra: Vec<_> = (0..=SCENE_LIMIT).map(scene).collect();
+        let larger = import_scenes(&library, &json!(extra).to_string()).unwrap();
+        assert_eq!((larger.applied_count, larger.skipped_count), (SCENE_LIMIT, 1));
+    }
 
     #[test]
     fn link_save_checks_duplicate_names_before_the_limit() {
