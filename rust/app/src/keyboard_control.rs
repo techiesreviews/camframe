@@ -314,12 +314,20 @@ mod tests {
             let (prefs, settings) = Prefs::open(config.settings_dir.clone());
             BubbleOverlay::new(config, prefs, settings, window, cx)
         });
-        view.update_in(cx, |this, window, cx| {
+        let stop = view.update_in(cx, |this, window, cx| {
             window.activate_window();
+            // GitHub's Mac and Windows ask for less motion. Tests choose that themselves, so the
+            // computer's own setting is not read again while they run.
+            this.accessibility_scan = Instant::now() + std::time::Duration::from_secs(3600);
+            cx.set_reduce_motion(false);
             if this.guide_step.is_some() {
                 this.finish_guide(window, cx);
             }
+            this._worker.stop_flag()
         });
+        // The test window itself is never dropped. Without this, every test picture keeps drawing until
+        // all tests end, and together they slow a small computer down until other tests time out.
+        cx.on_quit(move || stop.store(true, std::sync::atomic::Ordering::Relaxed));
         cx.run_until_parked();
         (view, cx)
     }
@@ -329,8 +337,6 @@ mod tests {
         use serde_json::json;
         let (view, cx) = overlay("level", cx);
         view.update_in(cx, |this, window, cx| {
-            // A Mac may ask for less motion, as GitHub's do. This test needs the exit animation.
-            cx.set_reduce_motion(false);
             this.patch_settings(json!({"alwaysOnTop":false}), window, cx);
             assert_eq!(this.presentation.applied_on_top, Some(false));
             this.set_fullscreen(true, window, cx);
@@ -405,8 +411,6 @@ mod tests {
         };
         let (view, cx) = overlay(name, cx);
         view.update_in(cx, |this, window, cx| {
-            // A Mac may ask for less motion, as GitHub's do. This test needs the exit animation.
-            cx.set_reduce_motion(false);
             this.settings = this.settings.with_patch(&serde_json::json!({"presets":[
                 {"id":"desk","name":"Desk","settings":{"size":210,"position":{"x":80,"y":90},"mirror":false}},
                 {"id":"free","name":"Free","settings":{"size":230,"shape":"portrait"}}

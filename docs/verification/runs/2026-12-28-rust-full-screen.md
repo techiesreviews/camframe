@@ -46,9 +46,14 @@ No browser, Electron or hardware run was part of these checks.
 The counts above are from before this round. After it, Rust passed 171 tests and ignored the manual
 timing probe, and Rust formatting and Clippy passed. Two tests failed on GitHub's Mac, which asks for less
 motion: `full_level_follows_mode_until_exit_finishes` and `full_scene_manual`. They need the exit
-animation, so they now turn motion on. With less motion asked for on Linux, the same two failed. The
-app itself was right. GitHub's Mac repeats them on this change's pull request. A new test checks that a Scene cue
-in Compact says only the Scene's name.
+animation. With less motion asked for on Linux, the same two failed. The app itself was right. A new
+test checks that a Scene cue in Compact says only the Scene's name.
+
+The first run on pull request 107 failed for the same reason in a third test, on Windows and on the
+Intel Mac. All tests that open the camera window now start with motion on, whatever the computer asks
+for. On Windows two older Prompter tests also timed out. Each test window left its test picture drawing
+until all tests ended, so the added tests slowed the machine down: 18 to 20 seconds, 3.5 before. The
+picture now stops with its test.
 
 The Mac check has a `--self-test`. It shows that a toolbar that stays, or a picture that never comes,
 still fails after the longer wait, and that a toolbar that hides late passes. It uses made-up
