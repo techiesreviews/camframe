@@ -1,11 +1,13 @@
 # CamFrame documentation
 
-This directory is the reconstruction dossier for CamFrame. Its goal is to preserve enough product intent, observable behavior, implementation contracts, and verification evidence for a future engineer or AI agent to reproduce the current application without relying on institutional memory.
+Start with [CamFrame in Rust](../rust/README.md) for current features, code and checks.
+The reconstruction guides below describe the retired Electron app. Keep them for comparison
+with 0.9.0. See [ADR 0053](adr/0053-retire-electron.md).
 
 ## Reading order
 
 1. [`../CONTEXT.md`](../CONTEXT.md) — canonical domain terms and module ownership.
-2. [`product-spec.md`](product-spec.md) — the user-visible unreleased product contract based on v0.4.3.
+2. [`product-spec.md`](product-spec.md) — the Electron product contract.
 3. [`visual-spec.md`](visual-spec.md) — reachable layout, visual tokens, states, motion, and icon contract.
 4. [`architecture.md`](architecture.md) — runtime boundaries, module/caller map, and important flows.
    - [`state-machines.md`](state-machines.md) — the camera's states, what must always hold, and which moves exist.
@@ -46,6 +48,8 @@ For every material behavior change:
 Documentation-only wording corrections do not require an ADR. They still require `git diff --check`, link validation by inspection, and a dated verification entry when they change the reconstruction baseline.
 
 ## Baseline represented here
+
+These version checks describe Electron. The current app has its own version in `rust/Cargo.toml`.
 
 - Product version: `0.9.0`
 - Git baseline inspected: `fe8e6c6` (`main`, tag `v0.4.3`; the reconstruction baseline, not the 0.9.0 release commit)

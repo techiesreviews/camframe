@@ -1,6 +1,8 @@
 # CamFrame context
 
-CamFrame is an Electron desktop application that displays a movable, always-on-top camera overlay.
+CamFrame is the [Rust desktop app](rust/README.md). Its camera floats above other windows.
+Use `rust/core/` for the rules and `rust/app/` for the desktop app. The Electron terms and modules
+below describe the retired implementation kept for comparison (ADR 0053).
 
 ## Domain language
 

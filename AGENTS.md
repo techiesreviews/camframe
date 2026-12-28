@@ -1,5 +1,9 @@
 ## Agent skills
 
+CamFrame is the Rust app. Start with [rust/README.md](rust/README.md). Put features and fixes in `rust/`.
+Leave the retired Electron source in `src/` unchanged. Keep shared Preferences cases in
+`test/fixtures/preferences/` and maintain the tests and tools that check Rust against 0.9.0 (ADR 0053).
+
 ### Issue tracker
 
 Issues are tracked in GitHub at `techiesreviews/camframe`. See `docs/agents/issue-tracker.md`.
@@ -18,7 +22,7 @@ Read `docs/README.md` before changing product behavior. Keep the reconstruction 
 
 ### State machines
 
-`docs/state-machines.md` lists the camera's states and moves. Read it before changing `src/camera-session.js`, and update it in the same change.
+`docs/state-machines.md` lists the camera's states and moves. Read the Rust section before changing camera behavior and update it in the same change.
 
 ### Agent Kit
 

@@ -1,5 +1,7 @@
 # Domain docs
 
+Use [the Rust guide](../../rust/README.md) for current behavior and module ownership. Electron documents describe the retired comparison app (ADR 0053).
+
 CamFrame uses a single-context documentation layout.
 
 Before exploring or changing the codebase, read:

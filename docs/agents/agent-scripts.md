@@ -1,5 +1,8 @@
 # Agent Kit (CamFrame)
 
+Put new work in `rust/` and run `scripts/agents/kit rust` for Rust changes. Leave `src/` frozen.
+Keep the shared Preferences fixtures, Node checks and comparison tools working. The `shots` command below exercises only Electron.
+
 Agent Kit is required for all coding in this repo, for every model and provider, including delegated workers. CamFrame uses the shared, machine-wide kit (`~/.local/share/agent-kit/current`, set up with `kit init --light` on 2026-10-30); the repo holds only its launcher (`scripts/agents/kit`), hook launcher (`scripts/agents/hooks/run.sh`), settings (`scripts/agents/kit.json`), one project command (`scripts/agents/project.d/shots`) and `.gitattributes` (`* text=auto eol=lf` from `kit init`: LF line endings in every new checkout; an existing one keeps CRLF in a file until it is checked out again). The kit itself is never copied in.
 
 Work in a git worktree, not the main checkout. Run `scripts/agents/kit --help`, each relevant command's `--help`, and `scripts/agents/kit doctor` before implementing. Every command ends with one `RESULT: ok|fail …` line.
@@ -15,11 +18,11 @@ The hook config, written by `kit init`, runs the kit's guards through the hook l
 
 `kit.json` holds no machine paths: there is no `mainRoot` (the kit then uses the main worktree git reports, or `KIT_MAIN_ROOT`), and `playwright` is relative to the repo.
 
-Branches (`branches` in `kit.json`): work lands on `dev` through `scripts/agents/kit pr` (with the lead's authorisation, below), and `main` is the release branch, released from `dev` with `scripts/agents/kit pr --release --base main` (kitchen tickets 89 and 90 in the Native Site Editor's `docs/wayfinder/kitchen-everywhere/`). What enforces this: the kit's command guard refuses an agent's raw `git push` to `main`, and `kit pr --release` only cuts a release from exactly `origin/dev`, unless a lead waives that check with `--waive "<reason>"` (the result line records the waiver). Neither stops a person pushing from their own terminal or a GitHub pull request into `main` from another branch; there is no GitHub branch protection on `main`. Releases (the `v*` tags the desktop build runs on) should be tagged on `main`; nothing checks which branch a tag is on, but a tag build fails unless the tag is exactly `v<version>` and one dated `<date>-v<version>-go.md` run says Go (ADR 0034); the hold only protects commits that contain it, so a tag on an older commit publishes unchecked.
+Branches (`branches` in `kit.json`): work lands on `dev` through `scripts/agents/kit pr` (with the lead's authorisation, below), and `main` is the release branch, released from `dev` with `scripts/agents/kit pr --release --base main` (kitchen tickets 89 and 90 in the Native Site Editor's `docs/wayfinder/kitchen-everywhere/`). What enforces this: the kit's command guard refuses an agent's raw `git push` to `main`, and `kit pr --release` only cuts a release from exactly `origin/dev`, unless a lead waives that check with `--waive "<reason>"` (the result line records the waiver). Neither stops a person pushing from their own terminal or a GitHub pull request into `main` from another branch; there is no GitHub branch protection on `main`. Rust releases use `rust-v<version>` on `main` and the checks in ADR 0046.
 
 The launcher `scripts/agents/kit` is the shared kit's own `launcher/kit`, copied unchanged by `kit init` (the same file every shared-kit project carries). It runs the machine copy, which `kit update` keeps at the shared kit's `main`; only where there is no machine copy (CI, a cloud session, a new laptop) does it shallow-clone `main` of `KIT_REPO`. It is deliberately not pinned here: the shared kit's rule is that every project runs the newest kit, and a kit change lands only after its own CI and the Native Site Editor's tests pass against it. Pinning only this repo's fallback would make CI run a different kit from every desktop. The rule and the launcher are the shared kit's (its `README.md`, "How a project uses it" and "Changing the kit"), so the decision is recorded there, not in a CamFrame ADR. To try or fix a kit version, set `KIT_HOME` to that kit's folder. Do not edit the launcher here; change it in the shared kit.
 
-GitHub runs `.github/workflows/checks.yml` (`npm ci` without the Electron binary, then `npm test`, Node 24, no secrets) on every pull request and on every push to `dev`; `dev-test-build.yml` makes the unsigned test downloads on every push to `dev` and publishes nothing; the desktop build in `build-desktop.yml` is untouched and still only runs on `v*` tags and by hand; the real-Electron smoke test runs only there (on Windows), never on a pull request.
+GitHub runs `checks.yml` on every pull request and push to `dev`. It runs `npm test` without the Electron binary. On every push to `dev`, `dev-test-build.yml` builds only Rust for Windows and macOS and links available downloads. Only a manual run of `build-desktop.yml` packages Electron. It runs the Windows Electron smoke test and checks each package before upload. Neither workflow publishes a release (ADR 0053).
 
 The real-Electron smoke test (`npm run test:electron`, `scripts/electron-smoke.mjs`) needs `node_modules` (Electron and `playwright-core`, from `npm ci`) and a display; it is not wrapped by the kit. Its Prompter link test uses the real port `47833` and fails at once when that port is busy (quit a running CamFrame first). `.scratch/` is git-ignored. Do not use `kit pr`, `kit slice` or other publishing commands unless the lead authorises it.
 
@@ -29,8 +32,7 @@ The real-Electron smoke test (`npm run test:electron`, `scripts/electron-smoke.m
 source through Electron/Playwright, then places its captures beside the real GPUI desktop captures.
 It requires a Windows or Mac desktop, `npm ci`, the `v0.9.0` tag, and the release `compare-parity`
 binary. It extracts `src/` and `package.json` from the resolved `v0.9.0` commit into a temporary
-folder, captures that source and removes the folder, so later Electron maintenance fixes do not
-change the comparison baseline or block the Rust checks. The manifest records the baseline commit.
+folder, captures that source and removes the folder, so the comparison always uses the released source. The manifest records the baseline commit.
 Both Rust CI workflows run it; the artifacts
 include the bubble, fullscreen, small/large menus, Camera, Style (None/Glow/Blur), and Scenes
 (grid/list). The two synthetic video sources differ. This is visual evidence, not a pixel equality

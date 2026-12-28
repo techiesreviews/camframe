@@ -1,22 +1,33 @@
 # CamFrame
 
-CamFrame is a small Windows and macOS desktop app that places a live camera feed in a movable shape above other windows.
+CamFrame puts your live camera in a movable shape above other windows. It runs on Windows and macOS (beta).
 
-For an implementation-level product specification, architecture map, data contracts, rebuild sequence, and verification history, start at [`docs/README.md`](docs/README.md).
+[Download CamFrame for Windows or Mac](https://github.com/techiesreviews/camframe/releases/tag/rust-v0.1.2).
+Choose Setup or Portable for Windows, or the [Mac download for your processor](rust/README.md#macos-first-start).
+The files still say "CamFrame Rust". They are unsigned, so your computer may warn you on first launch.
+
+## Moving from 0.9.0
+
+CamFrame is now the [Rust app](rust/README.md). The Electron app is retired. Its downloads remain available, but it gets no more features or fixes.
+
+1. Quit 0.9.0 from the tray or menu bar. Install the new app beside it. Only one app can use the Prompter link and the same shortcuts at a time.
+2. Start CamFrame Rust. If it has no settings file yet, it copies the old app's valid `preferences.json` once, including Scenes, framing, position and Prompter settings. It leaves the original alone and skips the old backup. If you already tried Rust, it keeps your Rust settings. Later changes stay separate.
+3. Check your camera, Scenes and shortcuts. The camera may need selecting again if its name changed or two devices share a name. The live frame resets once to white at 0 px. Saved Scene frames stay intact. The camera starts visible and on top.
+4. Once everything works, uninstall 0.9.0. If it still opens with Windows, disable its old entry in Startup apps. CamFrame Rust leaves that entry alone.
 
 ## Features
 
-- Select any connected camera.
+- Choose a camera from the devices CamFrame detects.
 - Circle, rounded square, portrait, and landscape shapes.
-- Drag the overlay directly to any screen position.
+- Drag the overlay to move it.
 - Resize from any corner while preserving the selected shape's aspect ratio.
-- Reposition the live image inside its crop and double-click to recenter it.
+- Click the crosshair to drag the picture inside its crop, scroll to zoom and double-click to reset.
 - Animated fullscreen mode with `Esc` to restore the previous size and position.
 - Adjustable frame width, camera quality, and mirroring.
-- Optional always-on-top behavior, including above the Windows taskbar.
+- Keep the camera above other windows or turn Always on top off.
 - Hover toolbar with Inline settings for Camera, Style, and Scenes. Scenes show as a list or a grid of small screens; the Scene on camera saves your changes by itself, with Undo for 10 seconds. New installs start with "Small bottom" and "Big right".
-- Tray controls and `Ctrl+Shift+C` to reveal the inline controls.
-- Tray Help opens four coach marks for camera, placement, framing and Scenes.
+- Open controls from the tray or press `Ctrl+Shift+C` on Windows or `Cmd+Shift+C` on Mac.
+- Open four tips on camera, shape, framing and Scenes from Help in the tray or menu bar.
 - Remembers the selected camera, crop position, appearance, and screen position.
 - Optional Prompter link: the Techies prompter can switch CamFrame to full screen, to the small view in a corner, or to a saved Scene when you reach a cue line in your script. Off until you turn it on.
 
@@ -26,11 +37,11 @@ CamFrame can follow the camera cues in your prompter script, so you don't have t
 
 **Turn it on**
 
-1. In CamFrame, hover over the camera and click the **Prompter link** button (the scroll icon, next to the sliders). It gets a white ring and a green dot when it is ready. An orange dot means something is wrong, for example another app uses the port: hover the button to read what happened.
-2. In the prompter (https://prompter.techies.tools), open **Settings** and tick **CamFrame link**. It should say "Connected to CamFrame" and list your Scenes.
+1. Hover over the camera and click **Prompter link** (the scroll icon). Green means ready. Orange means the link could not start.
+2. In [Prompter](https://prompter.techies.tools), turn on **CamFrame link**. Check that it connects.
 3. The first time, Chrome may ask whether the prompter may reach apps on this device. Allow it.
 
-Click the scroll button again to stop. With the link off, CamFrame listens for nothing.
+Click the scroll button again to stop. With the link off, CamFrame closes port 47833.
 
 **Cue cheat-sheet** (write these as reminder lines in your script, in square brackets; capitals don't matter)
 
@@ -49,42 +60,18 @@ You can put a cue after other words, like `[Share screen. Face small.]` or `[Sto
 
 **Good to know**
 
-- The link moves and resizes CamFrame's own camera view, can save layout Scenes and the small size, and lets the prompter read your camera's name and your display layout. It never records, streams or changes your camera.
-- It works only on this computer: CamFrame listens on `127.0.0.1` port 47833 and answers only the prompter. Your script never leaves the prompter; only the short cue does.
+- The link moves and resizes CamFrame's own camera view, can save layout Scenes and the small size, and lets the prompter read your camera's name and your display layout. CamFrame does not record or stream. A saved Scene can switch to its saved camera.
+- It works only on this computer: CamFrame listens on `127.0.0.1` port 47833 and also accepts requests from [local tools and permitted pages](docs/prompter-link-api.md). Your script never leaves the prompter; only the short cue does.
 - Use Chrome or Edge for the prompter. Safari may refuse to reach apps on this computer.
-- If the settings say the port is in use, another app took port 47833. Close it, then switch the link off and on.
+- If another app uses port 47833, close it, then switch the link off and on.
 
 ## Run locally
 
-```powershell
-npm.cmd install
-npm.cmd start
-```
+On Windows or macOS with Rust installed, run `cargo run --manifest-path rust/Cargo.toml -p camframe-rust`.
+Allow camera access when asked. On Windows, check **Settings > Privacy & security > Camera** and allow desktop apps.
 
-Windows will ask for camera permission the first time. If permission was previously blocked, enable camera access for desktop apps in **Settings → Privacy & security → Camera**.
-
-## Build an installer
-
-```powershell
-npm.cmd run dist
-```
-
-The Windows installer and portable executable are written to `dist/`.
-
-On macOS, build a DMG and ZIP with:
-
-```bash
-npm run dist:mac
-```
-
-Native Apple Silicon and Intel builds are produced by the GitHub Actions desktop-build workflow. The macOS app includes the required camera permission description. Unsigned development builds may trigger Windows SmartScreen or macOS Gatekeeper warnings.
+See the [Rust guide](rust/README.md) for builds, keyboard controls and checks, and the [documentation map](docs/README.md) for design decisions and the Electron reference.
 
 ## Try the newest test build
 
-Every change merged into `dev` makes unsigned test downloads for Windows and macOS. Open [the test builds page](https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev), click the newest finished run, and pick a download from its list (a run takes 20 to 40 minutes; one with a red cross still lists the builds that worked). You need to be signed in to GitHub, and GitHub keeps the files for 90 days. For normal use, take the [latest release](https://github.com/techiesreviews/camframe/releases/latest).
-
-## Performance and download size
-
-The Overlay uses one camera stream and native Chromium video elements; Progressive blur's optional second video shares that stream. It does not copy frames through canvas or JavaScript. Camera quality defaults to 1280x720, prefers 60 fps camera modes without letting Chromium discard early frames, and remains unchanged when entering or leaving Full screen, avoiding mode-change track renegotiation. Unsupported quality changes keep the current working stream. CamFrame uses a motion-first content hint, leaves GPU acceleration enabled, and disables background throttling only for the Overlay window. Transparent areas stay click-through, while forwarded pointer movement reveals the controls without clipping the antialiased camera edge.
-
-Release builds include only the English Chromium locale and the exact font assets used by the interface. Electron still provides the browser, camera, GPU, and window runtime, so it imposes a larger baseline than a fully native application.
+Every change merged into `dev` makes unsigned test downloads for Windows and macOS. Open [the test builds page](https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev), click the newest finished run, and pick a download from its list (a run takes 20 to 40 minutes; one with a red cross still lists the builds that worked). You need to be signed in to GitHub, and GitHub keeps the files for 90 days.

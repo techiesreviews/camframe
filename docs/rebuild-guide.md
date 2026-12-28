@@ -1,5 +1,7 @@
 # Rebuild guide
 
+> This guide describes the retired Electron app. See [CamFrame in Rust](../rust/README.md) for the current app and [ADR 0053](adr/0053-retire-electron.md) for what stays.
+
 This guide is for reconstructing the current source behavior based on v0.4.3 plus the unreleased roadmap changes, not redesigning it. Read `known-gaps.md` first so uncertain or aspirational behavior is not mistaken for verified behavior.
 
 ## Reproducible baseline
@@ -38,7 +40,7 @@ npm test
 npm run dist:mac
 ```
 
-The CI release path is authoritative for cross-platform artifacts: tag `v<version>` (exactly the package version, with a dated `<date>-v<version>-go.md` run that says Go), test/build Windows x64 plus macOS arm64/x64, upload artifacts, then create a GitHub release.
+Run `build-desktop.yml` by hand on a branch for legacy Windows x64 and macOS arm64/x64 packages. It checks and uploads them without publishing a release.
 
 ## Greenfield reconstruction order
 
