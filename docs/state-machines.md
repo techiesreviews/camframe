@@ -57,3 +57,21 @@ Tests are named by the start of their title.
 | starting or waiting | permission is refused | refused | newest start only | `cameraFailed` | a refused camera permission is never asked for again by a timer |
 | shown | another quality is chosen | shown | only on the running track; a refused quality is not tried again | `queueQualityUpdate` | rapid Camera quality changes switch the running track once |
 | any | CamFrame quits | nothing | none | `stop` | a camera switch or quitting ends the wait; quitting while a retry is opening the camera |
+
+## Camera in CamFrame Rust
+
+The capture loop in `rust/app/src/camera.rs` asks `Selection` in `rust/core/src/camera.rs` which camera it may show. A quality change keeps that choice.
+
+| State | Event | Next step |
+| --- | --- | --- |
+| Starting | First successful scan | Try the saved path, then a unique name. If neither matches, clear the missing choice and use the default. |
+| Opening | Camera opens | Remember its actual path and name, even for the default. Show its frames. |
+| Opening | Camera busy | Retry every second. An unopened default follows the first camera in the list. An explicit choice waits for that device. |
+| Live | Camera disappears or reads keep failing | Discard the picture and glow, show the error and wait for the same camera. |
+| Waiting | Retry | Open the same path or a unique name match. Keep waiting if neither matches. |
+| Opening or waiting | Permission refused | Show the permission message and stop timed attempts. |
+| Any | Person picks a camera | Drop the previous camera's channel and try the choice on the next pass. |
+
+The tests `busy_then_freed_and_a_new_choice_while_waiting` and
+`a_stalled_read_does_not_hold_up_reconnection_busy_retries_or_a_new_choice`
+cover these moves with invented devices. See [ADR 0051](adr/0051-wait-for-the-same-camera.md).

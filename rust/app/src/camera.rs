@@ -1,15 +1,16 @@
 //! Native webcam capture + BGRA conversion for GPUI (`nokhwa` native backend + pure-Rust `zune-jpeg`).
 //!
-//! One thread reads camera frames as fast as the camera sends them; a second thread decodes only
-//! the newest one and publishes it, so a slow decode no longer holds up the camera reads and the UI
+//! A driver thread reads frames as fast as the camera sends them. The capture loop hands only
+//! the newest frame to the decoder, so a slow decode no longer holds up the camera reads and the UI
 //! never queues old frames (TOOLS-523). Also includes a deterministic `--demo-pattern` source for camera-less CI
 //! verification.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use camframe_core::camera::{Device, DeviceChoice, Selection};
 use camframe_core::framing::visible_source_rect;
 use camframe_core::settings::{CameraPosition, Resolution};
 
@@ -34,6 +35,8 @@ const CAMERA_BLOCKED_MESSAGE: &str =
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const CAMERA_BLOCKED_MESSAGE: &str =
     "Camera access is blocked. Allow CamFrame to use the camera in system privacy settings.";
+const CAMERA_LOST_MESSAGE: &str = "Your camera was disconnected. CamFrame will show it again when it is back.";
+const RETRY_DELAY: Duration = Duration::from_secs(1);
 const CAMERA_IN_USE_MESSAGE: &str = "This camera is already in use by another app.";
 const CAMERA_FAILED_MESSAGE: &str = "CamFrame could not start this camera.";
 /// 0.9.0 has no separate message for "no camera connected": it shows its general one.
@@ -94,6 +97,8 @@ pub struct CameraSlot {
     pub view: Mutex<Option<OutputView>>,
     pub request: Mutex<CaptureRequest>,
     pub devices: Mutex<Vec<Device>>,
+    pub selected: Mutex<Option<Device>>,
+    pub missing: Mutex<Option<CaptureRequest>>,
     pub effect: Mutex<Option<(camframe_core::settings::Shape, u32, u32, u32)>>,
     pub halo: Mutex<Option<BgraFrame>>,
     inventory: Mutex<Option<Result<Vec<nokhwa::utils::CameraInfo>, String>>>,
@@ -102,15 +107,17 @@ pub struct CameraSlot {
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct CaptureRequest {
+    /// A menu choice can use the saved path again after a camera returned under another path.
+    pub choice: u64,
     pub device: String,
     pub label: String,
     pub resolution: Resolution,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Device {
-    pub id: String,
-    pub label: String,
+impl CaptureRequest {
+    fn selection(&self) -> Selection {
+        Selection::new(Device { id: self.device.clone(), label: self.label.clone() })
+    }
 }
 
 fn camera_label(name: &str, index: usize) -> String {
@@ -122,39 +129,12 @@ fn device_id(info: &nokhwa::utils::CameraInfo) -> String {
     if unique.is_empty() { info.index().as_string() } else { unique }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum DeviceChoice {
-    Wait,
-    Unavailable,
-    Device(usize),
+fn identity(info: &nokhwa::utils::CameraInfo) -> Device {
+    Device { id: device_id(info), label: info.human_name().trim().into() }
 }
 
-fn choose_device(
-    seen_inventory: bool,
-    devices: &[nokhwa::utils::CameraInfo],
-    request: &CaptureRequest,
-) -> DeviceChoice {
-    if !seen_inventory {
-        return DeviceChoice::Wait;
-    }
-    if devices.is_empty() {
-        return DeviceChoice::Unavailable;
-    }
-    if let Some(index) = devices.iter().position(|info| device_id(info) == request.device) {
-        return DeviceChoice::Device(index);
-    }
-    if !request.label.trim().is_empty() && request.label != "Default camera" {
-        let matches = devices
-            .iter()
-            .enumerate()
-            .filter(|(_, info)| info.human_name().trim() == request.label.trim())
-            .map(|(i, _)| i)
-            .collect::<Vec<_>>();
-        if matches.len() == 1 {
-            return DeviceChoice::Device(matches[0]);
-        }
-    }
-    DeviceChoice::Device(0)
+fn failure_message(message: &str, opened: bool) -> &str {
+    if opened && message == CAMERA_FAILED_MESSAGE { CAMERA_LOST_MESSAGE } else { message }
 }
 
 pub fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -195,7 +175,7 @@ impl CameraWorker {
                     }
                     *lock_unpoisoned(&slot.inventory) = Some(result);
                     let _ = wake.try_send(());
-                    for _ in 0..20 {
+                    for _ in 0..10 {
                         if stop.load(Ordering::Relaxed) {
                             return;
                         }
@@ -282,6 +262,8 @@ impl FailureCount {
 }
 
 fn camera_unavailable(slot: &CameraSlot, wake: &async_channel::Sender<()>, message: impl Into<String>) {
+    *lock_unpoisoned(&slot.frame) = None;
+    *lock_unpoisoned(&slot.halo) = None;
     publish_status(slot, wake, CameraStatus::Unavailable(message.into()));
 }
 
@@ -490,157 +472,235 @@ fn run_webcam_loop(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::S
     });
 }
 
-/// Opens, switches and reads the camera, handing each frame to the decoding thread.
+/// Ask for permission before starting the capture loop.
 fn read_camera_frames(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::Sender<()>, handoff: &FrameHandoff) {
     #[cfg(target_os = "macos")]
     if let Err(msg) = wait_for_camera_permission(stop) {
         return camera_unavailable(slot, wake, msg);
     }
 
-    let mut camera: Option<Camera> = None;
-    let mut applied: Option<CaptureRequest> = None;
+    supervise_camera(stop, slot, wake, handoff, start_driver);
+}
+
+// The macOS backend can wait indefinitely inside frame() after unplug. A driver owns only
+// its own channels. Dropping the receiver cuts off even late reads from that camera.
+struct Driver {
+    events: mpsc::Receiver<DriverEvent>,
+    quality: mpsc::Sender<CaptureRequest>,
+}
+
+enum DriverEvent {
+    Opened,
+    Failed(String),
+    Read(Result<Buffer, String>),
+    Switched(Option<(CaptureRequest, Resolution, String)>),
+}
+
+fn switch_quality(current: &mut Camera, resolution: Resolution) -> Result<(), String> {
+    let old = current.camera_format();
+    let switched = current
+        .compatible_camera_formats()
+        .map_err(|error| error.to_string())
+        .and_then(|formats| {
+            pick_best_format(&formats, resolution).ok_or_else(|| "This quality is not available.".to_string())
+        })
+        .and_then(|best| {
+            current
+                .set_camera_requset(RequestedFormat::with_formats(RequestedFormatType::Exact(best), &DECODABLE_FORMATS))
+                .map_err(|error| error.to_string())
+        });
+    if let Err(error) = switched {
+        let _ = current
+            .set_camera_requset(RequestedFormat::with_formats(RequestedFormatType::Exact(old), &DECODABLE_FORMATS));
+        let _ = current.open_stream();
+        return Err(format!("{} The previous quality is kept.", classify_error(&error)));
+    }
+    Ok(())
+}
+
+fn start_driver(index: CameraIndex, device: &Device, resolution: Resolution) -> Result<Driver, String> {
+    let (events, rx) = mpsc::sync_channel(1);
+    let (quality, requests) = mpsc::channel::<CaptureRequest>();
+    let expected = device.id.clone();
+    std::thread::Builder::new()
+        .name("camframe-driver".into())
+        .spawn(move || {
+            let result = open_preferred_camera(index, resolution).and_then(|mut camera| {
+                // A device can disappear while the driver resolves its path.
+                if device_id(camera.info()) != expected {
+                    return Err(CAMERA_FAILED_MESSAGE.into());
+                }
+                camera.open_stream().map_err(|error| classify_error(&error.to_string()))?;
+                Ok(camera)
+            });
+            let mut camera = match result {
+                Ok(camera) => camera,
+                Err(error) => {
+                    let _ = events.send(DriverEvent::Failed(error));
+                    return;
+                }
+            };
+            let mut working = resolution;
+            let mut event = DriverEvent::Opened;
+            while events.send(event).is_ok() {
+                event = match requests.try_recv() {
+                    Ok(request) => {
+                        let rejection = match switch_quality(&mut camera, request.resolution) {
+                            Ok(()) => {
+                                working = request.resolution;
+                                None
+                            }
+                            Err(error) => Some((request, working, error)),
+                        };
+                        DriverEvent::Switched(rejection)
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => break,
+                    Err(mpsc::TryRecvError::Empty) => {
+                        DriverEvent::Read(camera.frame().map_err(|e| classify_error(&e.to_string())))
+                    }
+                };
+            }
+            let _ = camera.stop_stream();
+        })
+        .map_err(|_| CAMERA_FAILED_MESSAGE.to_string())?;
+    Ok(Driver { events: rx, quality })
+}
+
+fn supervise_camera(
+    stop: &AtomicBool,
+    slot: &CameraSlot,
+    wake: &async_channel::Sender<()>,
+    handoff: &FrameHandoff,
+    mut start: impl FnMut(CameraIndex, &Device, Resolution) -> Result<Driver, String>,
+) {
+    let mut driver: Option<Driver> = None;
     let mut pending = lock_unpoisoned(&slot.request).clone();
-    let mut changed_at = Instant::now() - Duration::from_secs(1);
+    let mut selection = pending.selection();
+    if pending.choice != 0 && !pending.device.is_empty() {
+        selection.pin_choice();
+    }
+    let mut active = Device::default();
+    let mut next_attempt = Instant::now();
+    let mut quality_at = None;
+    let mut blocked = false;
     let mut devices = Vec::new();
+    let mut identities = Vec::new();
     let mut seen_inventory = false;
-    let mut last_working_resolution = Resolution::R720;
-    let mut scan_error: Option<String> = None;
-    let mut current_device = String::new();
     let mut failures = FailureCount::default();
     while !stop.load(Ordering::Relaxed) {
         let wanted = lock_unpoisoned(&slot.request).clone();
-        if wanted != pending {
-            pending = wanted;
-            changed_at = Instant::now();
+        if wanted.device != pending.device || wanted.choice != pending.choice {
+            driver = None;
+            handoff.start_new_session();
+            selection = wanted.selection();
+            if wanted.choice != pending.choice && !wanted.device.is_empty() {
+                // A just-picked camera may have vanished between the menu and this scan.
+                selection.pin_choice();
+            }
+            blocked = false;
+            next_attempt = Instant::now();
+            quality_at = None;
+            *lock_unpoisoned(&slot.selected) = None;
+        } else if wanted.resolution != pending.resolution && driver.is_some() {
+            quality_at = Some(Instant::now() + Duration::from_millis(200));
         }
+        pending = wanted;
         if let Some(scan) = lock_unpoisoned(&slot.inventory).take() {
-            seen_inventory = true;
-            if let Ok(list) = scan {
-                devices = list;
-                scan_error = None;
-                if camera.is_some() && !devices.iter().any(|info| device_id(info) == current_device) {
-                    if let Some(mut disconnected) = camera.take() {
-                        let _ = disconnected.stop_stream();
+            match scan {
+                Ok(list) => {
+                    seen_inventory = true;
+                    devices = list;
+                    identities = devices.iter().map(identity).collect();
+                    if driver.is_some() && !identities.iter().any(|info| info.id == active.id) {
+                        driver = None;
+                        handoff.start_new_session();
+                        camera_unavailable(slot, wake, failure_message(CAMERA_FAILED_MESSAGE, selection.opened));
+                        next_attempt = Instant::now() + RETRY_DELAY;
                     }
-                    handoff.start_new_session();
-                    applied = None;
                 }
-            } else if let Err(message) = scan {
-                scan_error = Some(message.clone());
-                if camera.is_none() {
-                    camera_unavailable(slot, wake, message);
+                Err(message) => {
+                    seen_inventory = false;
+                    if driver.is_none() && !blocked {
+                        blocked = message == CAMERA_BLOCKED_MESSAGE;
+                        camera_unavailable(slot, wake, failure_message(&message, selection.opened));
+                    }
                 }
             }
         }
-        if choose_device(seen_inventory, &devices, &pending) == DeviceChoice::Wait {
-            std::thread::sleep(Duration::from_millis(10));
-            continue;
-        }
-        if changed_at.elapsed() >= Duration::from_millis(200) && applied.as_ref() != Some(&pending) {
-            if let Some(current) = camera.as_mut()
-                && applied.as_ref().is_some_and(|old| old.device == pending.device)
-            {
-                // Keep the same device and restore its working mode if the driver refuses a switch.
-                let old = current.camera_format();
-                let switched = current
-                    .compatible_camera_formats()
-                    .map_err(|error| error.to_string())
-                    .and_then(|formats| {
-                        pick_best_format(&formats, pending.resolution)
-                            .ok_or_else(|| "This quality is not available.".to_string())
-                    })
-                    .and_then(|best| {
-                        current
-                            .set_camera_requset(RequestedFormat::with_formats(
-                                RequestedFormatType::Exact(best),
-                                &DECODABLE_FORMATS,
-                            ))
-                            .map_err(|error| error.to_string())
-                    });
-                if let Err(error) = switched {
-                    let _ = current.set_camera_requset(RequestedFormat::with_formats(
-                        RequestedFormatType::Exact(old),
-                        &DECODABLE_FORMATS,
-                    ));
-                    let _ = current.open_stream();
-                    let old_resolution = last_working_resolution;
-                    *lock_unpoisoned(&slot.rejection) = Some((
-                        pending.clone(),
-                        old_resolution,
-                        format!("{} The previous quality is kept.", classify_error(&error)),
-                    ));
-                } else {
-                    last_working_resolution = pending.resolution;
+        if driver.is_none() && seen_inventory && !blocked && Instant::now() >= next_attempt {
+            next_attempt = Instant::now() + RETRY_DELAY;
+            match selection.choose(&identities) {
+                DeviceChoice::UseDefault => {
+                    *lock_unpoisoned(&slot.missing) = Some(pending.clone());
+                    let _ = wake.try_send(());
                 }
-                finish_switch(handoff, slot, wake);
-                applied = Some(pending.clone());
-            } else {
-                if let Some(mut previous) = camera.take() {
-                    let _ = previous.stop_stream();
+                DeviceChoice::Wait => {
+                    camera_unavailable(slot, wake, failure_message(NO_CAMERA_MESSAGE, selection.opened))
                 }
-                handoff.start_new_session();
-                let info = match choose_device(seen_inventory, &devices, &pending) {
-                    DeviceChoice::Device(index) => devices.get(index),
-                    _ => None,
-                };
-                if let Some(info) = info {
-                    let unique = device_id(info);
-                    let index =
-                        if info.misc().is_empty() { info.index().clone() } else { CameraIndex::String(unique.clone()) };
-                    match open_preferred_camera(index, pending.resolution).and_then(|mut next| {
-                        next.open_stream().map_err(|error| classify_error(&error.to_string()))?;
-                        Ok(next)
-                    }) {
-                        Ok(next) => {
-                            camera = Some(next);
-                            current_device = unique;
-                            applied = Some(pending.clone());
-                            last_working_resolution = pending.resolution;
-                            failures.reset();
-                            publish_status(slot, wake, CameraStatus::Live);
-                        }
-                        Err(message) => camera_unavailable(slot, wake, message),
+                DeviceChoice::Open(i) => {
+                    let info = &devices[i];
+                    active = identities[i].clone();
+                    let index = if info.misc().is_empty() {
+                        info.index().clone()
+                    } else {
+                        CameraIndex::String(active.id.clone())
+                    };
+                    *lock_unpoisoned(&slot.selected) =
+                        Some(Device { id: active.id.clone(), label: camera_label(&active.label, i) });
+                    selection.attempted(&active, false);
+                    quality_at = None;
+                    failures.reset();
+                    match start(index, &active, pending.resolution) {
+                        Ok(next) => driver = Some(next),
+                        Err(error) => camera_unavailable(slot, wake, failure_message(&error, selection.opened)),
                     }
-                } else {
-                    camera_unavailable(slot, wake, scan_error.as_deref().unwrap_or(NO_CAMERA_MESSAGE));
-                }
-                if camera.is_none() {
-                    changed_at = Instant::now() + Duration::from_secs(1);
                 }
             }
         }
-        let Some(current) = camera.as_mut() else {
-            std::thread::sleep(Duration::from_millis(100));
+        let Some(current) = driver.as_ref() else {
+            std::thread::sleep(Duration::from_millis(50));
             continue;
         };
-        let read = current.frame().map_err(|err| classify_error(&err.to_string()));
-        match judge_read(read, handoff.too_many_bad_frames(), &mut failures) {
-            ReadOutcome::Show(buffer) => {
-                handoff.put(buffer);
+        if quality_at.is_some_and(|at| Instant::now() >= at) {
+            let _ = current.quality.send(pending.clone());
+            quality_at = None;
+        }
+        let failure = match current.events.recv_timeout(Duration::from_millis(50)) {
+            Ok(DriverEvent::Opened) => {
+                selection.attempted(&active, true);
+                publish_status(slot, wake, CameraStatus::Live);
                 continue;
             }
-            ReadOutcome::Retry => {}
-            ReadOutcome::GiveUp(failure) => {
-                // A new session first, so a frame the decoding thread already took is not shown
-                // over the message.
-                handoff.start_new_session();
-                camera_unavailable(slot, wake, failure);
-                if let Some(mut failed) = camera.take() {
-                    let _ = failed.stop_stream();
+            Ok(DriverEvent::Switched(rejected)) => {
+                if rejected.is_some() {
+                    *lock_unpoisoned(&slot.rejection) = rejected;
                 }
-                applied = None;
-                changed_at = Instant::now() + Duration::from_secs(1);
+                finish_switch(handoff, slot, wake);
+                continue;
             }
-        }
-        std::thread::sleep(Duration::from_millis(16));
-    }
-
-    if let Some(mut camera) = camera {
-        let _ = camera.stop_stream();
+            Ok(DriverEvent::Failed(message)) => message,
+            Ok(DriverEvent::Read(read)) => match judge_read(read, handoff.too_many_bad_frames(), &mut failures) {
+                ReadOutcome::Show(buffer) => {
+                    handoff.put(buffer);
+                    continue;
+                }
+                ReadOutcome::Retry => {
+                    std::thread::sleep(Duration::from_millis(16));
+                    continue;
+                }
+                ReadOutcome::GiveUp(message) => message,
+            },
+            Err(mpsc::RecvTimeoutError::Timeout) if !handoff.too_many_bad_frames() => continue,
+            Err(_) => CAMERA_FAILED_MESSAGE.into(),
+        };
+        driver = None;
+        handoff.start_new_session();
+        blocked = failure == CAMERA_BLOCKED_MESSAGE;
+        camera_unavailable(slot, wake, failure_message(&failure, selection.opened));
+        next_attempt = Instant::now() + RETRY_DELAY;
     }
 }
 
-/// Asks macOS for camera access (the system prompt shows once per app) and waits for the answer.
 #[cfg(target_os = "macos")]
 fn wait_for_camera_permission(stop: &AtomicBool) -> Result<(), String> {
     if nokhwa::nokhwa_check() {
@@ -950,17 +1010,77 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capture_waits_for_inventory_and_uses_stable_identity_after_reordering() {
+    fn a_stalled_read_does_not_hold_up_reconnection_busy_retries_or_a_new_choice() {
+        let slot = CameraSlot::default();
+        let (wake, updates) = async_channel::unbounded();
+        let stop = AtomicBool::new(false);
+        let handoff = FrameHandoff::default();
+        let a = nokhwa::utils::CameraInfo::new("Desk", "", "a", CameraIndex::Index(0));
+        let b = nokhwa::utils::CameraInfo::new("Other", "", "b", CameraIndex::Index(1));
+        let returned = nokhwa::utils::CameraInfo::new("Desk", "", "new", CameraIndex::Index(1));
+        *lock_unpoisoned(&slot.inventory) = Some(Ok(vec![a, b.clone()]));
+        let (opened, seen) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                supervise_camera(&stop, &slot, &wake, &handoff, |_, device, _| {
+                    let (events, rx) = mpsc::sync_channel(1);
+                    let (quality, _) = mpsc::channel();
+                    opened.send((device.id.clone(), events)).unwrap();
+                    Ok(Driver { events: rx, quality })
+                })
+            });
+            let result = std::panic::catch_unwind(|| {
+                let status = || {
+                    let until = Instant::now() + Duration::from_secs(3);
+                    while updates.try_recv().is_err() {
+                        assert!(Instant::now() < until);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    lock_unpoisoned(&slot.status).take().unwrap()
+                };
+                let (first, stalled) = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert_eq!(first, "a");
+                stalled.send(DriverEvent::Opened).unwrap();
+                assert!(matches!(status(), CameraStatus::Live));
+                *lock_unpoisoned(&slot.inventory) = Some(Ok(vec![b.clone()]));
+                assert!(matches!(status(),CameraStatus::Unavailable(m) if m==CAMERA_LOST_MESSAGE));
+                assert!(stalled.send(DriverEvent::Read(Ok(gray_buffer(5)))).is_err());
+                // Leave the other camera alone through a retry, then reconnect under a new path.
+                assert!(matches!(status(),CameraStatus::Unavailable(m) if m==CAMERA_LOST_MESSAGE));
+                assert!(seen.try_recv().is_err());
+                *lock_unpoisoned(&slot.inventory) = Some(Ok(vec![b.clone(), returned]));
+                let (path, busy) = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert_eq!(path, "new");
+                busy.send(DriverEvent::Failed(CAMERA_IN_USE_MESSAGE.into())).unwrap();
+                assert!(matches!(status(),CameraStatus::Unavailable(m) if m==CAMERA_IN_USE_MESSAGE));
+                let (path, freed) = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert_eq!(path, "new");
+                freed.send(DriverEvent::Opened).unwrap();
+                assert!(matches!(status(), CameraStatus::Live));
+                *lock_unpoisoned(&slot.inventory) = Some(Ok(vec![b]));
+                assert!(matches!(status(),CameraStatus::Unavailable(m) if m==CAMERA_LOST_MESSAGE));
+                lock_unpoisoned(&slot.request).device = "b".into();
+                let (second, _) = seen.recv_timeout(Duration::from_millis(600)).unwrap();
+                assert_eq!(second, "b");
+            });
+            stop.store(true, Ordering::Relaxed);
+            worker.join().unwrap();
+            result.unwrap();
+        });
+    }
+
+    #[test]
+    fn capture_uses_stable_identity_after_reordering() {
         let a = nokhwa::utils::CameraInfo::new("  Desk  ", "", "native-a", CameraIndex::Index(0));
         let b = nokhwa::utils::CameraInfo::new("Default", "", "native-b", CameraIndex::Index(1));
-        let request = CaptureRequest { device: "native-a".into(), label: "Desk".into(), resolution: Resolution::R720 };
-        assert_eq!(choose_device(false, &[a.clone(), b.clone()], &request), DeviceChoice::Wait);
-        assert_eq!(choose_device(true, &[b.clone(), a.clone()], &request), DeviceChoice::Device(1));
-        let imported = CaptureRequest { device: "chromium-id".into(), ..request };
-        assert_eq!(choose_device(true, &[b.clone(), a.clone()], &imported), DeviceChoice::Device(1));
-        let duplicate = nokhwa::utils::CameraInfo::new("Desk", "", "native-c", CameraIndex::Index(2));
-        assert_eq!(choose_device(true, &[b, a, duplicate], &imported), DeviceChoice::Device(0));
-        assert_eq!(choose_device(true, &[], &imported), DeviceChoice::Unavailable);
+        let request =
+            CaptureRequest { choice: 0, device: "native-a".into(), label: "Desk".into(), resolution: Resolution::R720 };
+        let mut selection = request.selection();
+        assert_eq!(selection.choose(&[identity(&b), identity(&a)]), DeviceChoice::Open(1));
+        selection.attempted(&identity(&a), true);
+        assert_eq!(selection.choose(&[identity(&b)]), DeviceChoice::Wait);
+        assert_eq!(failure_message(CAMERA_FAILED_MESSAGE, selection.opened), CAMERA_LOST_MESSAGE);
+        assert_eq!(failure_message(CAMERA_IN_USE_MESSAGE, selection.opened), CAMERA_IN_USE_MESSAGE);
     }
 
     #[test]

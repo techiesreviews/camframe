@@ -90,6 +90,9 @@ impl BubbleOverlay {
         if patch.get("effectColor").is_some() {
             self.sync_color_input(cx);
         }
+        if patch.get("cameraId").is_some() {
+            self.camera_choice = self.camera_choice.wrapping_add(1);
+        }
         if patch.get("cameraId").is_some() || patch.get("overlayResolution").is_some() {
             self.camera_notice.clear();
         }
@@ -188,7 +191,13 @@ impl BubbleOverlay {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let label_gap = if key == "quality" { 4.0 } else { 6.0 };
-        let selected_index = options.iter().position(|(label, _)| *label == value).unwrap_or(0);
+        let selected_index = if key == "camera" {
+            let selected = lock_unpoisoned(&self.slot.selected);
+            let id = selected.as_ref().map_or(&self.settings.camera_id, |device| &device.id);
+            options.iter().position(|(_, patch)| patch["cameraId"] == *id)
+        } else {
+            options.iter().position(|(label, _)| *label == value)
+        };
         let keyboard_options = options.clone();
         let field = self
             .control(format!("{key}-select"), value, false, Control::Select(key), cx)
@@ -209,8 +218,8 @@ impl BubbleOverlay {
             .border_color(rgb(EDGE))
             .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
                 let next = match event.keystroke.key.as_str() {
-                    "up" => selected_index.saturating_sub(1),
-                    "down" => (selected_index + 1).min(keyboard_options.len().saturating_sub(1)),
+                    "up" => selected_index.unwrap_or(0).saturating_sub(1),
+                    "down" => selected_index.map_or(0, |i| i + 1).min(keyboard_options.len().saturating_sub(1)),
                     "home" => 0,
                     "end" => keyboard_options.len().saturating_sub(1),
                     _ => return,
@@ -248,8 +257,14 @@ impl BubbleOverlay {
                 .border_color(rgb(EDGE))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .children(options.into_iter().enumerate().map(|(i, (label, patch))| {
-                    self.control(format!("{key}-option-{i}"), label, i == selected_index, Control::Patch(patch), cx)
-                        .flex_shrink_0()
+                    self.control(
+                        format!("{key}-option-{i}"),
+                        label,
+                        Some(i) == selected_index,
+                        Control::Patch(patch),
+                        cx,
+                    )
+                    .flex_shrink_0()
                 }));
             group = group.child(
                 gpui::deferred(
@@ -447,9 +462,9 @@ impl BubbleOverlay {
                     .iter()
                     .map(|camera| (camera.label.clone(), json!({"cameraId":camera.id,"cameraLabel":camera.label})))
                     .collect::<Vec<_>>();
-                let selected = cameras
-                    .iter()
-                    .find(|camera| camera.id == self.settings.camera_id)
+                let selected = lock_unpoisoned(&self.slot.selected)
+                    .as_ref()
+                    .or_else(|| cameras.iter().find(|camera| camera.id == self.settings.camera_id))
                     .or_else(|| cameras.first())
                     .map(|camera| camera.label.clone())
                     .unwrap_or_else(|| "No cameras found".into());

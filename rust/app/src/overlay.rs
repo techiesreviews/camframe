@@ -241,6 +241,7 @@ pub struct BubbleOverlay {
     scene_drag: Option<String>,
     scene_focus: [FocusHandle; 6],
     scene_undo_focus: FocusHandle,
+    camera_choice: u64,
     camera_notice: String,
     link: Option<crate::prompter::Link>,
     link_commands: async_channel::Sender<crate::prompter::Command>,
@@ -307,6 +308,7 @@ impl BubbleOverlay {
 
         let slot = Arc::new(CameraSlot::default());
         *lock_unpoisoned(&slot.request) = crate::camera::CaptureRequest {
+            choice: 0,
             device: settings.camera_id.clone(),
             label: settings.camera_label.clone(),
             resolution: settings.overlay_resolution,
@@ -474,6 +476,7 @@ impl BubbleOverlay {
             scene_drag: None,
             scene_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             scene_undo_focus: cx.focus_handle().tab_stop(true),
+            camera_choice: 0,
             camera_notice: String::new(),
             link,
             link_commands,
@@ -508,6 +511,15 @@ impl BubbleOverlay {
     }
 
     fn pull_camera_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let missing = lock_unpoisoned(&self.slot.missing).take();
+        if missing
+            .is_some_and(|request| request.device == self.settings.camera_id && request.choice == self.camera_choice)
+        {
+            self.settings.camera_id.clear();
+            self.settings.camera_label = "Default camera".into();
+            self.sync_capture_view(window, cx);
+            self.save_at = Some(self.now_ms() + POSITION_SAVE_DELAY_MS);
+        }
         let rejection = lock_unpoisoned(&self.slot.rejection).take();
         if let Some((rejected, resolution, message)) = rejection {
             self.camera_notice = message;
@@ -518,6 +530,13 @@ impl BubbleOverlay {
             }
         }
         if let Some(status) = lock_unpoisoned(&self.slot.status).take() {
+            if matches!(status, CameraStatus::Unavailable(_)) {
+                self.framing_drag = None;
+                self.frame_sizes = None;
+                for image in [self.frame.take(), self.halo.take()].into_iter().flatten() {
+                    let _ = window.drop_image(image);
+                }
+            }
             self.status = status;
         }
         if let Some(bgra) = lock_unpoisoned(&self.slot.halo).take()
@@ -551,6 +570,7 @@ impl BubbleOverlay {
         }
         *lock_unpoisoned(&self.slot.view) = Some(view);
         *lock_unpoisoned(&self.slot.request) = crate::camera::CaptureRequest {
+            choice: self.camera_choice,
             device: self.settings.camera_id.clone(),
             label: self.settings.camera_label.clone(),
             resolution: self.settings.overlay_resolution,
