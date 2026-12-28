@@ -82,8 +82,14 @@ impl BubbleOverlay {
     pub(super) fn apply_scene_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_guide(window, cx);
         let Some(scene) = self.settings.presets.get(index).cloned() else { return };
-        let compact = self.presentation.compact.unwrap_or_else(|| self.current_bounds(window));
-        self.set_fullscreen(false, window, cx);
+        let mut compact = self.compact_reference(window);
+        if scene.settings.position.is_none()
+            && scene.layout.is_none()
+            && (self.presentation.fullscreen || self.presentation.surface_transition.is_some())
+            && let Some(origin) = self.presentation.before_fullscreen
+        {
+            compact = compact.at(origin);
+        }
         let (areas, primary) = work_areas(cx);
         self.settings = scenes::apply_scene(&self.settings, &scene, compact, &areas, primary);
         self.sync_color_input(cx);
@@ -93,7 +99,13 @@ impl BubbleOverlay {
         self.scene_edits.clear_change();
         let bounds = geometry::window_size(self.settings.shape, self.size())
             .at(self.settings.position.unwrap_or(compact.origin()));
-        self.move_to(bounds, window, cx);
+        let bounds = geometry::restore_compact(bounds, &areas, primary, self.settings.prompter_margin);
+        self.settings.position = Some(bounds.origin());
+        if self.presentation.fullscreen {
+            self.presentation.compact = Some(bounds);
+        } else {
+            self.move_to(bounds, window, cx);
+        }
         self.sync_capture_view(window, cx);
         self.save_now();
         self.update_tray_scenes();

@@ -190,3 +190,9 @@ checks reject blank selected tabs and missing toolbar icons. Synthetic video sou
 this is not proof of physical-camera quality or exact pixel equality across rendering engines.
 
 Downloads include `LICENSE.txt`. The Mac application also includes it in `Contents/Resources`.
+
+### Scenes in Full screen
+
+A Scene chosen from the tray, a shortcut or Settings changes the look immediately.
+Leaving Full screen restores its size and place. A Scene without a place uses the place
+from before Full screen. Prompter Scene cues and saves with apply enabled return to Compact.

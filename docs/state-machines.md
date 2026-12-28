@@ -81,3 +81,13 @@ The tests `first_start_matches_a_saved_name_only_once_or_returns_to_default`,
 `a_running_camera_whose_frames_stop_decoding_says_first_that_it_was_disconnected` and
 `a_stalled_read_does_not_hold_up_reconnection_busy_retries_or_a_new_choice`
 cover these moves with invented devices. See [ADR 0051](adr/0051-wait-for-the-same-camera.md).
+
+## Full screen in CamFrame Rust
+
+- Entering remembers the destination of any Compact move. A manual Scene changes the look
+  and return bounds while the camera keeps filling the display. Without a saved place it
+  uses the original Compact origin, even after a placed Scene.
+- Leaving checks the destination against the remaining displays. A Scene during exit can
+  change that destination. A hidden camera stays hidden when a manual Scene changes.
+- A link Scene, including a save with apply enabled, returns to Compact. Size and position
+  cues do too. The Full screen action stays full. The GPUI tests named `full_scene_*` cover these moves.
