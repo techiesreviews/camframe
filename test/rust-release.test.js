@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// The Rust app (rust/) is released beside the Electron app with its own `rust-v<version>` tags (ADR 0046). These static
-// checks keep its version the same everywhere it is written by hand, keep the two release workflows from firing on each
-// other's tags, and hold a Rust tag build until its dated Go record exists. release-rust.yml runs this file on its own
+// The Rust app (rust/) is released with `rust-v<version>` tags (ADR 0046). These static
+// checks keep its version the same everywhere it is written by hand, keep the retired Electron build from publishing
+// or running on a tag (ADR 0053), and hold a Rust tag build until its dated Go record exists. release-rust.yml runs this file on its own
 // before it builds anything; Electron's release-version.test.js refuses every tag that is not `v<package version>`, so
 // the Rust release never runs `npm test`.
 
@@ -32,6 +32,8 @@ const versionCopies = [
   ['.github/workflows/rust-windows.yml', /CamFrame-Rust-Setup-([^-]+)-Windows-x64\.exe/g],
   ['.github/workflows/rust-macos.yml', /<key>CFBundleShortVersionString<\/key><string>([^<]+)<\/string>/g],
   ['.github/workflows/rust-macos.yml', /CamFrame-Rust-([^-]+)-macOS-\$\{\{ matrix\.arch \}\}-beta\.(?:zip|dmg)/g],
+  ['README.md', /releases\/tag\/rust-v([^)\s]+)\)/g],
+  ['README.md', /^The (\S+) page is older/gm],
   ['rust/packaging/release-notes.md', /^# CamFrame Rust (\S+)$/gm],
   ['rust/packaging/release-notes.md', /CamFrame-Rust-(?:Setup-|Portable-)?([^-]+)-(?:Windows|macOS)-/g]
 ]
@@ -114,6 +116,7 @@ test('the Electron and Rust release workflows never fire on each other\'s tags',
   const rust = tagFilters(releaseWorkflow)
   const desktop = read('.github/workflows/build-desktop.yml')
   assert.match(desktop, /^on:\n  workflow_dispatch:\n\npermissions:\n  contents: read$/m)
+  assert.doesNotMatch(desktop, /gh release|contents: write/, 'build-desktop.yml publishes nothing')
   assert.deepEqual(electron, [], 'manual Electron builds only')
   assert.deepEqual(rust, ['rust-v*'], 'release-rust.yml tag filters')
   const rustTag = `rust-v${version}`

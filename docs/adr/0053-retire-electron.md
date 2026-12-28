@@ -11,7 +11,7 @@ Keep its source, tests, tags, releases and downloads. Give it no new features, f
 or automatic builds. Keep the separate app names and settings folders.
 
 Every push to `dev` still builds CamFrame for Windows and both kinds of Mac.
-The run lists only available app downloads. Only a manual run of `build-desktop.yml`
+The run lists the available app downloads and says when one is missing. Only a manual run of `build-desktop.yml`
 packages Electron. It still checks each package against the source and runs the
 Windows smoke test. It publishes nothing. A `v*` tag no longer starts a build on
 commits with this workflow. Older commits retain their own workflows.

@@ -50,7 +50,7 @@ jobs:
             --jq '.artifacts[] | [.name, .id] | @tsv' > artifacts.tsv
           link() {
             id=$(awk -F '\t' -v name="$1" '$1 == name { print $2; exit }' artifacts.tsv)
-            if [ -n "$id" ]; then echo "- [$2]($RUN_PAGE/artifacts/$id)"; fi
+            if [ -n "$id" ]; then echo "- [$2]($RUN_PAGE/artifacts/$id)"; else missing=1; fi
           }
           {
             echo '## Download this test build'
@@ -61,5 +61,6 @@ jobs:
             link camframe-rust-macos-arm64-beta 'CamFrame for Mac (Apple Silicon, beta)'
             link camframe-rust-macos-x64-beta 'CamFrame for Mac (Intel, beta)'
             echo
+            if [ -n "${missing:-}" ]; then echo 'Some downloads were not built. See the failed jobs.'; echo; fi
             echo 'These are unsigned test builds, not releases. Windows or macOS may warn before the first start.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
