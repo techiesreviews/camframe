@@ -407,6 +407,13 @@ func checks() -> Int32 {
     clickShapeButton()
     keptCentre(previous, "landscape")
     if abs(bubble.bounds.height - 264) > 1 { failures.append("landscape window is \(bubble.bounds.height) high, expected 264") }
+    // The toolbar hides a moment after the pointer leaves. GitHub's Macs sometimes pause for about two
+    // seconds (KG-21), so give it the same patience as above. A toolbar that stays still fails below.
+    let landscapeWait = lastProblem(within: 2.5) {
+        guard let shot = capture(around: bubble.bounds, name: "landscape") else { return "no capture" }
+        return shot.at(bubble.bounds, 162, 60).near(backdrop) ? nil : "toolbar still shown"
+    }
+    log("Landscape without toolbar: \(landscapeWait.text ?? "yes") after \(landscapeWait.ms) ms, pointer at \(pointerPlace())")
     if let shot = capture(around: bubble.bounds, name: "landscape") {
         pixels["landscape.top"] = "\(expectClear(shot, "landscape top strip", 162, 60, backdrop))"
         pixels["landscape.bottom"] = "\(expectClear(shot, "landscape bottom strip", 162, 255, backdrop))"

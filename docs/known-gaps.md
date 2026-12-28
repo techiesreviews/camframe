@@ -178,3 +178,5 @@ Not yet checked by a person: what NVDA and VoiceOver say for each control and an
 The forced redraws after a resize (`SHOW_AGAIN_AFTER_MS` in `rust/app/src/mac_overlay.rs`) are not the cause: the toolbar was also late with them switched off. Pauses of about 2 seconds happened in every variant. The cause is unknown, and nobody has checked whether a real Mac does the same. The Mac check can therefore fail by chance.
 
 `rust/scripts/verify-macos-retry.sh` runs the check again, at most three times in all, when the late toolbar is the only failure. Each late try leaves a warning on the workflow run. The pictures of earlier late tries are kept in `late-toolbar-<try>`, next to those of the last try. Three late tries, or any other failure, still fail the job. This hides nothing for good and fixes nothing: the gap stays open until the cause is known.
+
+The same pauses can delay the hiding of the toolbar. On 2026-12-28 the landscape picture was taken once, 0.7 seconds after the pointer left, and the toolbar was still in it (runs 52267831211 and 52316005908). That step now waits up to 2.5 seconds for the toolbar to go. A toolbar that stays still fails the check.
