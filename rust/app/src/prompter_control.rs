@@ -70,7 +70,7 @@ impl BubbleOverlay {
             _ => error(404, "not-found", "Not found."),
         }
     }
-    fn compact_reference(&self, window: &Window) -> Rect {
+    pub(super) fn compact_reference(&self, window: &Window) -> Rect {
         self.presentation
             .compact
             .or(self.presentation.transition.map(|(_, to, _)| to))
@@ -99,6 +99,11 @@ impl BubbleOverlay {
         };
         geometry::plan_compact_layout(request, area, Some(current)).map(|plan| (plan, area)).map_err(|error| error.0)
     }
+    fn apply_link_scene(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_scene_at(index, window, cx);
+        self.set_fullscreen(false, window, cx);
+    }
+
     fn apply_link_cue(&mut self, body: &Value, window: &mut Window, cx: &mut Context<Self>) -> (u16, Value) {
         let mut cue = body.clone();
         let mut scene = body["scene"].as_str().map(str::to_string);
@@ -141,7 +146,7 @@ impl BubbleOverlay {
                 }
                 failed_plan = asked.get("position").is_some() && self.link_plan(&asked, window, cx).is_err();
             }
-            self.apply_scene_at(index, window, cx);
+            self.apply_link_scene(index, window, cx);
             return (
                 200,
                 json!({"ok":true,"cue":body,"layout":{"size":self.size(),"requestedSize":requested,"clamped":failed_plan||self.size()!=requested},"view":self.link_view(window,cx)}),
@@ -240,7 +245,7 @@ impl BubbleOverlay {
         let mut answer = json!({"ok":true,"scene":prompter::scene_detail(&self.settings.presets[index],&self.settings),"replaced":replaced,"saved":{"size":plan.size,"requestedSize":plan.requested_size,"clamped":plan.clamped,
             "camera":rect(geometry::camera_rect_for(geometry::window_size(self.settings.shape,plan.size).at(plan.position))),"workArea":rect(area)}});
         if body["apply"] == true {
-            self.apply_scene_at(index, window, cx);
+            self.apply_link_scene(index, window, cx);
             answer["layout"] = json!({"size":plan.size,"requestedSize":plan.requested_size,"clamped":plan.clamped});
             answer["view"] = self.link_view(window, cx);
         }
