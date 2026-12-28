@@ -150,8 +150,9 @@ impl BubbleOverlay {
                     self.settings.position = Some(healed.origin());
                     self.save_now();
                 }
-            } else if !areas.is_empty() {
-                let target = window.display(cx).map(|display| rect_of(display.bounds())).unwrap_or(primary);
+            } else if let Some(target) =
+                fullscreen_target(&areas, window.display(cx).map(|display| rect_of(display.bounds())), primary)
+            {
                 platform::set_bounds(window, target, cx);
                 self.sync_capture_view(window, cx);
             }
@@ -215,9 +216,23 @@ impl BubbleOverlay {
     }
 }
 
+/// Where Full screen goes when the screens change. Without a reported screen it stays where it is.
+fn fullscreen_target(areas: &[Rect], display: Option<Rect>, primary: Rect) -> Option<Rect> {
+    (!areas.is_empty()).then(|| display.unwrap_or(primary))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_screen_moves_only_to_a_reported_screen() {
+        let left = Rect { x: 0, y: 0, width: 1920, height: 1080 };
+        let right = Rect { x: 1920, ..left };
+        assert_eq!(fullscreen_target(&[], Some(right), left), None);
+        assert_eq!(fullscreen_target(&[left, right], Some(right), left), Some(right));
+        assert_eq!(fullscreen_target(&[left], None, left), Some(left));
+    }
 
     #[test]
     fn entering_fullscreen_keeps_the_starting_surface_then_morphs_it() {

@@ -29,7 +29,7 @@ use smallvec::SmallVec;
 use crate::camera::{CameraSlot, CameraStatus, CameraWorker, OutputView, lock_unpoisoned};
 #[cfg(target_os = "macos")]
 use crate::mac_overlay as platform;
-use crate::prefs::Prefs;
+use crate::prefs::{Prefs, SAVE_RETRY_MS};
 use crate::tray::{Tray, TrayCommand};
 #[path = "guide.rs"]
 mod guide;
@@ -234,6 +234,7 @@ pub struct BubbleOverlay {
     scene_input: gpui::Entity<crate::text_field::TextField>,
     scene_rename: Option<String>,
     scene_status: String,
+    scene_status_button: String,
     scene_status_until: u64,
     scene_status_ok: bool,
     scene_status_action: Option<&'static str>,
@@ -421,13 +422,14 @@ impl BubbleOverlay {
 
         let mut overlay = Self {
             settings,
+            // A save that failed before the window opened is tried again too.
+            save_at: prefs.can_retry().then_some(SAVE_RETRY_MS),
             prefs,
             interaction: Interaction::default(),
             clock: Instant::now(),
             click_through: None,
             resize: None,
             last_origin: None,
-            save_at: None,
             pinned_position: config.position.is_some(),
             focus,
             slot,
@@ -469,6 +471,7 @@ impl BubbleOverlay {
             scene_input,
             scene_rename: None,
             scene_status: String::new(),
+            scene_status_button: String::new(),
             scene_status_until: 0,
             scene_status_ok: false,
             scene_status_action: None,
@@ -508,8 +511,8 @@ impl BubbleOverlay {
     }
 
     fn save_now(&mut self) {
-        self.save_at = None;
         let _ = self.prefs.save(&self.settings);
+        self.save_at = self.prefs.can_retry().then(|| self.now_ms() + SAVE_RETRY_MS);
     }
 
     fn pull_camera_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {

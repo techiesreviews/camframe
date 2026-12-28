@@ -220,7 +220,14 @@ impl BubbleOverlay {
         changed |= self.announcer.watch("prompter", &self.link_message);
         changed |= self.announcer.watch("scene", &self.scene_status);
         changed |= self.announcer.watch("color", color);
-        changed |= self.announcer.watch("preferences", self.prefs.warning());
+        let warning = self.prefs.warning().unwrap_or_default();
+        if self.announcer.watch("preferences", warning) {
+            changed = true;
+            // The warning would replace an import result that was said a moment ago.
+            if self.scene_status_action.is_some() && now < self.scene_status_until {
+                self.announcer.say(format!("{}. {warning}", self.scene_status.trim_end_matches('.')));
+            }
+        }
         // The live region holds one message. A notice during the guide would replace the tip before
         // it is read, so the two go together.
         if changed && let Some(step) = self.guide_step {
@@ -292,7 +299,7 @@ mod tests {
 
     use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
-    use super::super::{BubbleOverlay, CameraStatus, LaunchConfig, SettingsTab, guide};
+    use super::super::{BubbleOverlay, CameraStatus, LaunchConfig, SettingsTab, guide, scenes_panel::FileStatus};
     use super::scroll_shift;
     use crate::prefs::Prefs;
 
@@ -382,6 +389,45 @@ mod tests {
             this.show_guide(window, cx);
             assert_eq!(this.presentation.applied_on_top, Some(false));
         });
+    }
+
+    #[gpui::test]
+    fn a_failed_save_warns_in_every_tab_and_is_tried_again(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("save-warning", cx);
+        let file = std::env::temp_dir()
+            .join(format!("camframe-keys-{}-save-warning", std::process::id()))
+            .join(camframe_core::store::APP_FOLDER)
+            .join(camframe_core::store::PREFERENCES_FILE);
+        view.update_in(cx, |this, window, cx| {
+            this.toggle_settings(window, cx);
+            let _ = std::fs::remove_file(&file);
+            std::fs::create_dir_all(&file).unwrap();
+            this.patch_settings(serde_json::json!({"borderWidth":4}), window, cx);
+            this.save_now();
+            // An import that could not be saved is said together with the warning.
+            this.show_file_status("Import", FileStatus::imported(2, 0), cx);
+            this.announce_changes(this.now_ms(), cx);
+            let warning = this.prefs.warning().unwrap();
+            assert_eq!(this.announcer.text(), format!("Imported 2. {warning}"));
+            assert!(this.save_at.is_some(), "the save is tried again without a new change");
+        });
+        for tab in [SettingsTab::Camera, SettingsTab::Style, SettingsTab::Scenes] {
+            view.update_in(cx, |this, _, cx| {
+                this.settings_tab = Some(tab);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("save-warning").is_some());
+        }
+        std::fs::remove_dir(&file).unwrap();
+        view.update_in(cx, |this, _, cx| {
+            this.save_now();
+            assert_eq!((this.prefs.warning(), this.save_at), (None, None));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("save-warning").is_none());
+        assert!(file.is_file());
     }
 
     #[gpui::test]

@@ -89,6 +89,8 @@ cover these moves with invented devices. See [ADR 0051](adr/0051-wait-for-the-sa
 - Entering remembers the destination of any Compact move. A manual Scene changes the look
   and return bounds while the camera keeps filling the display. Without a saved place it
   uses the original Compact origin, even after a placed Scene.
+- When the displays change, Full screen fills the one it is on. While the computer reports no
+  display, it stays where it is (`full_screen_moves_only_to_a_reported_screen`).
 - Leaving checks the destination against the remaining displays. A Scene during exit can
   change that destination. A hidden camera stays hidden when a manual Scene changes.
 - A cue or a shape change that leaves Full screen picks a new place. A Scene without a place
@@ -115,21 +117,23 @@ cover the window commands and a restart during Full screen.
 
 `Prefs::open` starts with saving enabled unless app data is unavailable, the first copy fails
 or the main file cannot be read. In those cases Settings keeps a warning until restart.
-A write error leaves saving enabled. The next successful `Prefs::save` clears the warning.
+After a write error CamFrame tries again every ten seconds, and at each change. The next
+successful `Prefs::save` clears the warning.
 All three tabs share the message. `Announcer::watch` says it once while it stands.
 
-Checks include `save_notice_lasts_until_success`, `startup_keeps_the_load_outcome_after_automatic_migration_and_saves`
+Checks include `save_notice_lasts_until_success`, `a_failed_save_warns_in_every_tab_and_is_tried_again`, `startup_keeps_the_load_outcome_after_automatic_migration_and_saves`
 and `a_failed_first_copy_shows_the_old_settings_and_is_tried_again`.
 
 ## Importing Rust Scenes
 
 `import_scenes` reads valid Scenes and `merge_scenes` replaces matches or fills free slots.
-At capacity, a new Scene is skipped and a match can still replace a Scene. The shared
-`importedCount` keeps its 0.9.0 meaning. `import_status` shows the number added or replaced.
-If any did not fit, the line below Import gives both counts for six seconds.
+At capacity, a new Scene is skipped and a match can still replace a Scene. Only the first six
+entries of a file are read, as in 0.9.0; valid entries after them count as skipped. The shared
+`importedCount` keeps its 0.9.0 meaning. The button shows the number added or replaced, or
+"Not imported". If any did not fit, the line below says how many and names the limit for six seconds.
 
 Checks include `scene_import_contract`, `import_counts_additions_replacements_and_skips`
-and `import_summary_shows_both_counts_for_six_seconds`.
+and `import_result_names_the_limit_and_what_to_do`.
 
 ## Replacing Rust settings on disk
 

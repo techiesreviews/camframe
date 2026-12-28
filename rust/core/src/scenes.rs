@@ -21,7 +21,7 @@ pub struct SceneLibrary {
 
 pub struct ImportResult {
     pub library: SceneLibrary,
-    /// Valid entries in the 0.9.0 import window, including those without a free slot.
+    /// Valid entries among the first six, as 0.9.0 counts them, including those without a free slot.
     pub imported_count: usize,
     pub applied_count: usize,
     pub skipped_count: usize,
@@ -82,8 +82,8 @@ pub fn import_scenes(library: &SceneLibrary, text: &str) -> Result<ImportResult,
         return Err(NO_VALID_SCENES.into());
     }
     let (scenes, skipped) = merge_scenes(&library.settings.presets, &imported);
-    // The shared sanitizer considers only the first SCENE_LIMIT entries.
-    let beyond_limit =
+    // Like 0.9.0, only the first six entries are read. The person hears about every valid one after them.
+    let unread =
         source.as_array().into_iter().flatten().skip(SCENE_LIMIT).filter_map(crate::settings::sanitize_scene).count();
     Ok(ImportResult {
         library: SceneLibrary {
@@ -92,7 +92,7 @@ pub fn import_scenes(library: &SceneLibrary, text: &str) -> Result<ImportResult,
         },
         imported_count: imported.len(),
         applied_count: imported.len() - skipped,
-        skipped_count: skipped + beyond_limit,
+        skipped_count: skipped + unread,
     })
 }
 
@@ -427,6 +427,12 @@ mod tests {
         let extra: Vec<_> = (0..=SCENE_LIMIT).map(scene).collect();
         let larger = import_scenes(&library, &json!(extra).to_string()).unwrap();
         assert_eq!((larger.applied_count, larger.skipped_count), (SCENE_LIMIT, 1));
+        // A seventh entry is not read, also when it matches a Scene that is already there.
+        let mut seventh: Vec<_> = (10..10 + SCENE_LIMIT).map(scene).collect();
+        seventh.push(json!({"id":"id-0", "name":"Renamed", "settings":{}}));
+        let unread = import_scenes(&library, &json!(seventh).to_string()).unwrap();
+        assert_eq!((unread.applied_count, unread.skipped_count), (1, SCENE_LIMIT));
+        assert_eq!(unread.library.settings.presets[0].name, "Scene 0");
     }
 
     #[test]

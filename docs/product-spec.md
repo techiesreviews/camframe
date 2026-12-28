@@ -145,7 +145,7 @@ The UI calls saved layouts **Scenes** while persistence uses `presets`.
 - Keyboard: arrows move between Scenes (all four in the grid), Enter applies, F2 renames, Delete deletes, Ctrl+Z undoes, Alt+arrow moves a Scene one place, Escape cancels or closes. Scenes can also be dragged into a new order.
 - Applying a Scene immediately applies its settings, draws nothing on the camera (the Overlay is what gets captured on stream; saving a Scene is silent too; screen readers still hear the name through a hidden live region, ADR 0036), and animates compact bounds when visible unless reduced motion is active.
 - Reordering controls the numeric direct-shortcut order.
-- Export writes a versioned JSON document. Import accepts that document, a legacy `presets` property, or a bare array, then merges by ID or case-insensitive name without deleting unrelated local Scenes or exceeding six. The Import and Export buttons show the result on themselves ("Imported 2", "Not imported"); nothing is drawn on the camera.
+- Export writes a versioned JSON document. Import accepts that document, a legacy `presets` property, or a bare array, then merges by ID or case-insensitive name without deleting unrelated local Scenes or exceeding six. The Import and Export buttons show the result on themselves ("Imported 2", "Not imported"); nothing is drawn on the camera. In the Rust app a line below the buttons says how many Scenes did not fit.
 - Full screen is transient and is not entered/exited by applying a Scene.
 
 Presentation entry points:

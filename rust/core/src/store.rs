@@ -1,5 +1,6 @@
 //! Where Preferences live on disk: `preferences.json`, written in one step, plus the last good copy.
-//! Mirrors `src/preferences-store.js` of CamFrame 0.9.0.
+//! Follows `src/preferences-store.js` of CamFrame 0.9.0, with two differences (ADR 0055): a blocked
+//! rename on Windows needs a fresh spare first, and saving the same text again writes nothing.
 //!
 //! A save writes a temporary file, flushes it, then renames it over `preferences.json`. On Windows
 //! a blocked rename can update a valid file in place only after its contents have been flushed

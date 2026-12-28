@@ -4,6 +4,7 @@
 
 Accepted — 2026-11-23 (TOOLS-447, the destructive automatic-save case in TOOLS-433).
 Amends ADR 0039's save policy in both Electron 0.9.0 and Rust (ADR 0041).
+ADR 0055 adds a notice to the Rust app (2026-12-29).
 
 ## Context
 

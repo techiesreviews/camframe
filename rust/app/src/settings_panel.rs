@@ -676,8 +676,24 @@ impl BubbleOverlay {
                         cx.notify();
                     }))
                     .child(tabs.flex_shrink_0())
-                    .when(!self.prefs.warning().is_empty(), |panel| {
-                        panel.child(div().flex_shrink_0().text_color(rgb(0xf97316)).child(self.prefs.warning()))
+                    .when_some(self.prefs.warning(), |panel, warning| {
+                        panel.child(
+                            div()
+                                .debug_selector(|| "save-warning".into())
+                                .flex()
+                                .flex_shrink_0()
+                                .gap(px(6.0))
+                                .text_color(rgb(0xf97316))
+                                .child(
+                                    svg()
+                                        .path("icons/warning.svg")
+                                        .size(px(13.0))
+                                        .flex_shrink_0()
+                                        .mt(px(1.5))
+                                        .text_color(rgb(0xf97316)),
+                                )
+                                .child(div().flex_1().min_w_0().child(warning)),
+                        )
                     })
                     .child(body.flex_shrink_0()),
             );

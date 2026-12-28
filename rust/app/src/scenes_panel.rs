@@ -41,11 +41,34 @@ fn export_start_folder(
     if is_dir(&documents) { documents } else { home }
 }
 
-fn import_status(applied: usize, skipped: usize) -> (String, bool) {
-    if skipped == 0 {
-        (format!("Imported {applied}"), true)
-    } else {
-        (format!("Imported {applied}. {skipped} did not fit."), false)
+/// The result of an import or export: a few words on its button and the whole sentence below it.
+pub(super) struct FileStatus {
+    pub(super) button: String,
+    pub(super) message: String,
+    pub(super) ok: bool,
+}
+
+impl FileStatus {
+    fn done(text: String) -> Self {
+        Self { button: text.clone(), message: text, ok: true }
+    }
+
+    pub(super) fn imported(applied: usize, skipped: usize) -> Self {
+        let button = format!("Imported {applied}");
+        if skipped == 0 {
+            return Self::done(button);
+        }
+        let limit = camframe_core::settings::SCENE_LIMIT;
+        if applied == 0 {
+            let message =
+                format!("No Scenes imported. {skipped} did not fit: {limit} Scenes at most. Delete one to make room.");
+            return Self::failed("Import", message);
+        }
+        Self { message: format!("{button}. {skipped} more did not fit: {limit} Scenes at most."), button, ok: false }
+    }
+
+    fn failed(label: &str, message: String) -> Self {
+        Self { button: format!("Not {}ed", label.to_lowercase()), message, ok: false }
     }
 }
 
@@ -291,29 +314,34 @@ impl BubbleOverlay {
                         &text,
                     )
                 });
-                match result {
+                let status = match result {
                     Ok(imported) => {
                         this.settings = imported.library.settings;
                         this.sync_color_input(cx);
-                        (this.scene_status, this.scene_status_ok) =
-                            import_status(imported.applied_count, imported.skipped_count);
                         this.scene_edits.clear_delete();
                         this.save_now();
                         this.update_tray_scenes();
+                        FileStatus::imported(imported.applied_count, imported.skipped_count)
                     }
-                    Err(error) => {
-                        this.scene_status = error;
-                        this.scene_status_ok = false;
-                    }
-                }
-                this.announcer.say(this.scene_status.clone());
-                this.scene_status_action = Some("Import");
-                this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
-                cx.notify();
+                    Err(error) => FileStatus::failed("Import", error),
+                };
+                this.show_file_status("Import", status, cx);
             });
         })
         .detach();
     }
+
+    /// Shows the result on its button and says it.
+    pub(super) fn show_file_status(&mut self, label: &'static str, status: FileStatus, cx: &mut Context<Self>) {
+        self.scene_status_until = self.now_ms() + scene_status_ms(status.ok);
+        self.scene_status_action = Some(label);
+        self.scene_status_ok = status.ok;
+        self.scene_status_button = status.button;
+        self.scene_status = status.message;
+        self.announcer.say(self.scene_status.clone());
+        cx.notify();
+    }
+
     fn export_scene_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let home = std::env::var_os(if cfg!(target_os = "windows") { "USERPROFILE" } else { "HOME" })
             .filter(|home| !home.is_empty())
@@ -327,15 +355,11 @@ impl BubbleOverlay {
             let Ok(Ok(Some(path))) = choose.await else { return };
             let result = std::fs::write(path, text);
             let _ = entity.update_in(cx, |this, _, cx| {
-                this.scene_status_ok = result.is_ok();
-                this.scene_status = match result {
-                    Ok(()) => format!("Exported {exported_count}"),
-                    Err(error) => format!("Export failed: {error}"),
+                let status = match result {
+                    Ok(()) => FileStatus::done(format!("Exported {exported_count}")),
+                    Err(error) => FileStatus::failed("Export", format!("Export failed: {error}")),
                 };
-                this.announcer.say(this.scene_status.clone());
-                this.scene_status_action = Some("Export");
-                this.scene_status_until = this.now_ms() + scene_status_ms(this.scene_status_ok);
-                cx.notify();
+                this.show_file_status("Export", status, cx);
             });
         })
         .detach();
@@ -906,18 +930,7 @@ impl BubbleOverlay {
             files = files.child(
                 self.control(
                     label.into(),
-                    if status {
-                        if self.scene_status_ok {
-                            self.scene_status.clone()
-                        } else if label == "Import" {
-                            // The line below gives the result, including partial imports.
-                            label.into()
-                        } else {
-                            format!("Not {}", label.to_lowercase() + "ed")
-                        }
-                    } else {
-                        label.into()
-                    },
+                    if status { self.scene_status_button.clone() } else { label.into() },
                     false,
                     Control::Scene(action),
                     cx,
@@ -969,12 +982,32 @@ mod parity_tests {
         assert_eq!(export_start_folder(None, None, |_| true), std::env::temp_dir());
     }
     #[test]
-    fn import_summary_shows_both_counts_for_six_seconds() {
-        assert_eq!(import_status(4, 0), ("Imported 4".into(), true));
-        let (message, ok) = import_status(1, 3);
-        assert_eq!(message, "Imported 1. 3 did not fit.");
-        assert_eq!(scene_status_ms(ok), 6000);
-        assert!(shows_scene_error(true, ok, 5999, 6000));
+    fn import_result_names_the_limit_and_what_to_do() {
+        let shown = |applied, skipped| {
+            let status = FileStatus::imported(applied, skipped);
+            (status.button, status.message, status.ok)
+        };
+        assert_eq!(shown(4, 0), ("Imported 4".into(), "Imported 4".into(), true));
+        assert_eq!(
+            shown(1, 3),
+            ("Imported 1".into(), "Imported 1. 3 more did not fit: 6 Scenes at most.".into(), false)
+        );
+        assert_eq!(
+            shown(0, 3),
+            (
+                "Not imported".into(),
+                "No Scenes imported. 3 did not fit: 6 Scenes at most. Delete one to make room.".into(),
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn a_failed_file_says_so_on_its_own_button() {
+        for (label, button) in [("Import", "Not imported"), ("Export", "Not exported")] {
+            let status = FileStatus::failed(label, "The reason".into());
+            assert_eq!((status.button.as_str(), status.message.as_str(), status.ok), (button, "The reason", false));
+        }
     }
 
     #[test]
