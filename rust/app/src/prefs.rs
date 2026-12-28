@@ -4,9 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use camframe_core::settings::{Settings, preferences_from_document};
-use camframe_core::store::{ELECTRON_FOLDER, PREFERENCES_FILE, PreferencesStore, config_root};
-
-const FRAME_DEFAULTS_VERSION: u8 = 1;
+use camframe_core::store::{ELECTRON_FOLDER, FRAME_DEFAULTS_VERSION, PREFERENCES_FILE, PreferencesStore, config_root};
 
 #[derive(serde::Serialize)]
 struct RustPreferences<'a> {
@@ -32,6 +30,8 @@ impl Prefs {
         let store = PreferencesStore::in_folder(&root);
         if let Err(error) = store.adopt_from(&electron_preferences(&root)) {
             eprintln!("CamFrame: could not copy the CamFrame 0.9.0 Preferences: {error}");
+            // Leave the destination missing so the next start can retry the copy.
+            return (Prefs { store: None }, preferences_from_document(None));
         }
         let text = store.read();
         eprintln!("CamFrame: Preferences load: {:?}", store.load_outcome());
@@ -132,11 +132,20 @@ mod tests {
         let old = r##"{"schemaVersion":15,"size":320,"borderWidth":6,"borderColor":"#ff8800"}"##;
         std::fs::write(&file, old).unwrap();
 
+        let expected = if folder == ELECTRON_FOLDER {
+            (6, "#ff8800")
+        } else {
+            // Even an identical Electron file cannot make an earlier Rust file a new import.
+            let electron = electron_preferences(&root);
+            std::fs::create_dir_all(electron.parent().unwrap()).unwrap();
+            std::fs::write(electron, old).unwrap();
+            (0, "#ffffff")
+        };
         let (_, settings) = Prefs::open(Some(root.clone()));
-        assert_eq!((settings.border_width, settings.border_color.as_str()), (0, "#ffffff"), "{label}");
+        assert_eq!((settings.border_width, settings.border_color.as_str()), expected, "{label}");
         assert_eq!(settings.size, 320, "other preferences stay unchanged");
         let (_, reopened) = Prefs::open(Some(root.clone()));
-        assert_eq!((reopened.border_width, reopened.border_color.as_str()), (0, "#ffffff"));
+        assert_eq!((reopened.border_width, reopened.border_color.as_str()), expected);
         if folder == ELECTRON_FOLDER {
             assert_eq!(std::fs::read_to_string(file).unwrap(), old, "0.9.0 is read-only");
         }
@@ -144,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn imported_preferences_start_without_a_camera_border() {
+    fn imported_preferences_keep_the_camera_border() {
         border_reset_case("import", ELECTRON_FOLDER);
     }
 

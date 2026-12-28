@@ -18,6 +18,9 @@ commits with this workflow. Older commits retain their own workflows.
 
 ## Consequences
 
+- The first copy keeps the 0.9.0 frame width and colour. Only earlier Rust files
+  without the marker reset the live frame once (ADR 0043).
+
 - Keep `checks.yml`, the shared Preferences fixtures and the Node tests. Both Rust
   workflows run the source from `v0.9.0` for comparison screenshots. Windows also
   downloads the released 0.9.0 Portable file for measurements. Neither needs a new
