@@ -119,7 +119,7 @@ pub fn bind_test_keys(cx: &mut App) {
 }
 
 pub fn open(config: LaunchConfig, cx: &mut App) -> anyhow::Result<()> {
-    let (prefs, mut settings) = Prefs::open(config.settings_dir.clone());
+    let (mut prefs, mut settings) = Prefs::open(config.settings_dir.clone());
     if config.demo_pattern {
         let patch = match config.settings_panel.as_deref() {
             Some("small-menu") => serde_json::json!({"shape":"portrait","size":180}),
@@ -145,7 +145,7 @@ pub fn open(config: LaunchConfig, cx: &mut App) -> anyhow::Result<()> {
         bounds = bounds.at(Point { x: i64::from(x), y: i64::from(y) });
     } else if let Some(position) = healed {
         settings.position = Some(position);
-        prefs.save(&settings);
+        let _ = prefs.save(&settings);
     }
 
     let options = WindowOptions {
@@ -509,7 +509,7 @@ impl BubbleOverlay {
 
     fn save_now(&mut self) {
         self.save_at = None;
-        self.prefs.save(&self.settings);
+        let _ = self.prefs.save(&self.settings);
     }
 
     fn pull_camera_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -621,6 +621,7 @@ impl BubbleOverlay {
         }
         if self.save_at.is_some_and(|at| now >= at) {
             self.save_now();
+            cx.notify();
         }
         if self.settings_tab == Some(SettingsTab::Scenes) {
             cx.notify();

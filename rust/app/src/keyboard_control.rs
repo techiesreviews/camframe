@@ -220,6 +220,7 @@ impl BubbleOverlay {
         changed |= self.announcer.watch("prompter", &self.link_message);
         changed |= self.announcer.watch("scene", &self.scene_status);
         changed |= self.announcer.watch("color", color);
+        changed |= self.announcer.watch("preferences", self.prefs.warning());
         // The live region holds one message. A notice during the guide would replace the tip before
         // it is read, so the two go together.
         if changed && let Some(step) = self.guide_step {

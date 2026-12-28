@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use camframe_core::settings::{Settings, preferences_from_document};
-use camframe_core::store::{ELECTRON_FOLDER, FRAME_DEFAULTS_VERSION, PREFERENCES_FILE, PreferencesStore, config_root};
+use camframe_core::store::{
+    DocumentStatus, ELECTRON_FOLDER, FRAME_DEFAULTS_VERSION, PREFERENCES_FILE, PreferencesStore, config_root,
+};
 
 #[derive(serde::Serialize)]
 struct RustPreferences<'a> {
@@ -14,7 +16,14 @@ struct RustPreferences<'a> {
     frame_defaults_version: u8,
 }
 
+const NO_FOLDER: &str = "Your changes are not being saved. App data is unavailable. Restart CamFrame.";
+const COPY: &str = "Your changes are not being saved. Settings from 0.9.0 could not be copied. Check folder access and restart CamFrame.";
+const READ: &str =
+    "Your changes are not being saved. Settings could not be read. Check file access and restart CamFrame.";
+const WRITE: &str = "Your changes are not being saved. CamFrame could not write the file. Check free space and file access, then try again.";
+
 pub struct Prefs {
+    warning: &'static str,
     store: Option<PreferencesStore>,
 }
 
@@ -25,7 +34,7 @@ impl Prefs {
         let root = root.or_else(|| config_root(|name| std::env::var(name).ok()));
         let Some(root) = root else {
             eprintln!("CamFrame: no app-data folder; Preferences will not be saved");
-            return (Prefs { store: None }, preferences_from_document(None));
+            return (Prefs { store: None, warning: NO_FOLDER }, preferences_from_document(None));
         };
         let store = PreferencesStore::in_folder(&root);
         let electron = electron_preferences(&root);
@@ -33,39 +42,40 @@ impl Prefs {
             eprintln!("CamFrame: could not copy the CamFrame 0.9.0 Preferences: {error}");
             // Use them for this run and write nothing, so the next start can try the copy again.
             let text = std::fs::read_to_string(electron).ok();
-            return (Prefs { store: None }, preferences_from_document(text.as_deref()));
+            return (Prefs { store: None, warning: COPY }, preferences_from_document(text.as_deref()));
         }
         let text = store.read();
         eprintln!("CamFrame: Preferences load: {:?}", store.load_outcome());
         let mut settings = preferences_from_document(text.as_deref());
         let document = text.as_deref().and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
         let frame_version = document.as_ref().and_then(|value| value["rustFrameDefaultsVersion"].as_u64());
-        let prefs = Prefs { store: Some(store) };
+        let unreadable = matches!(store.load_outcome().map(|load| load.primary), Some(DocumentStatus::Unreadable(_)));
+        let mut prefs = Prefs { store: Some(store), warning: if unreadable { READ } else { "" } };
         // Earlier, unreleased test builds inherited the old app's frame. Reset it once;
         // subsequent saves record the migration so a newly chosen frame survives restarts.
         if frame_version.unwrap_or(0) < u64::from(FRAME_DEFAULTS_VERSION) {
             settings.border_width = 0;
             settings.border_color = "#ffffff".into();
-            prefs.save(&settings);
+            let _ = prefs.save(&settings);
         }
         (prefs, settings)
     }
 
-    pub fn save(&self, settings: &Settings) {
-        let Some(store) = &self.store else { return };
-        let text = match serde_json::to_string_pretty(&RustPreferences {
-            settings,
-            frame_defaults_version: FRAME_DEFAULTS_VERSION,
-        }) {
-            Ok(text) => text,
-            Err(error) => {
-                eprintln!("CamFrame: could not write Preferences: {error}");
-                return;
-            }
-        };
-        if let Err(error) = store.write(&text) {
-            eprintln!("CamFrame: could not save Preferences to {}: {error}", store.path().display());
+    pub fn warning(&self) -> &'static str {
+        self.warning
+    }
+
+    pub fn save(&mut self, settings: &Settings) -> Result<(), &'static str> {
+        let Some(store) = &self.store else { return Err(self.warning) };
+        if matches!(store.load_outcome().map(|load| load.primary), Some(DocumentStatus::Unreadable(_))) {
+            return Err(READ);
         }
+        let result =
+            serde_json::to_string_pretty(&RustPreferences { settings, frame_defaults_version: FRAME_DEFAULTS_VERSION })
+                .map_err(|_| WRITE)
+                .and_then(|text| store.write(&text).map_err(|_| WRITE));
+        self.warning = result.err().unwrap_or_default();
+        result
     }
 }
 
@@ -105,7 +115,7 @@ mod tests {
                     "damaged" => DocumentStatus::Damaged,
                     _ => DocumentStatus::Unreadable(fs::read(&file).unwrap_err().kind()),
                 };
-                let (prefs, settings) = Prefs::open(Some(root.clone()));
+                let (mut prefs, settings) = Prefs::open(Some(root.clone()));
                 let recovered = primary != "missing" && backup;
                 let expected = LoadOutcome {
                     source: if recovered { LoadSource::Backup } else { LoadSource::Defaults },
@@ -117,11 +127,31 @@ mod tests {
                     }),
                 };
                 assert_eq!(settings.size, if recovered { 350 } else { 288 });
-                prefs.save(&settings);
+                assert_eq!(prefs.save(&settings), if primary == "unreadable" { Err(READ) } else { Ok(()) });
                 assert_eq!(prefs.store.as_ref().unwrap().load_outcome(), Some(expected));
                 fs::remove_dir_all(root).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn save_notice_lasts_until_success() {
+        let root = std::env::temp_dir().join(format!("camframe-save-notice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (mut prefs, settings) = Prefs::open(Some(root.clone()));
+        let file = root.join(APP_FOLDER).join(PREFERENCES_FILE);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let mut voice = camframe_core::announcer::Announcer::default();
+        for first in [true, false] {
+            assert_eq!(prefs.save(&settings), Err(WRITE));
+            assert_eq!(prefs.warning(), WRITE);
+            assert_eq!(voice.watch("preferences", prefs.warning()), first);
+        }
+        std::fs::remove_dir(&file).unwrap();
+        prefs.save(&settings).unwrap();
+        assert_eq!(prefs.warning(), "");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn border_reset_case(label: &str, folder: &str) {
@@ -167,9 +197,10 @@ mod tests {
         std::fs::write(&electron, old).unwrap();
         // A plain file where the app's own folder should be stops the copy.
         std::fs::write(root.join(APP_FOLDER), "").unwrap();
-        let (prefs, settings) = Prefs::open(Some(root.clone()));
+        let (mut prefs, settings) = Prefs::open(Some(root.clone()));
         assert_eq!((settings.size, settings.border_width), (320, 6));
-        prefs.save(&settings);
+        assert_eq!(prefs.warning(), COPY);
+        assert_eq!(prefs.save(&settings), Err(COPY));
         assert!(root.join(APP_FOLDER).is_file(), "nothing is written over it");
         assert_eq!(std::fs::read_to_string(&electron).unwrap(), old, "0.9.0 is read-only");
         std::fs::remove_file(root.join(APP_FOLDER)).unwrap();
@@ -189,11 +220,11 @@ mod tests {
     fn a_border_chosen_after_the_reset_survives_a_restart() {
         let root = std::env::temp_dir().join(format!("camframe-border-choice-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let (prefs, mut settings) = Prefs::open(Some(root.clone()));
+        let (mut prefs, mut settings) = Prefs::open(Some(root.clone()));
         assert_eq!((settings.border_width, settings.border_color.as_str()), (0, "#ffffff"));
         settings.border_width = 4;
         settings.border_color = "#123456".into();
-        prefs.save(&settings);
+        prefs.save(&settings).unwrap();
         let (_, reopened) = Prefs::open(Some(root.clone()));
         assert_eq!((reopened.border_width, reopened.border_color.as_str()), (4, "#123456"));
         std::fs::remove_dir_all(root).unwrap();
@@ -227,10 +258,10 @@ mod tests {
                 fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
                 assert_eq!(fs::read(&file).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
 
-                let (prefs, settings) = Prefs::open(Some(root.clone()));
-                prefs.save(&settings);
+                let (mut prefs, settings) = Prefs::open(Some(root.clone()));
+                assert_eq!(prefs.save(&settings), Err(READ));
                 fs::set_permissions(&file, permissions).unwrap();
-                prefs.save(&settings);
+                assert_eq!(prefs.save(&settings), Err(READ));
 
                 assert_eq!(fs::read_to_string(&file).unwrap(), original, "version {version}, spare {spare:?}");
                 assert_eq!(fs::read_to_string(&last_good).ok().as_deref(), spare);
@@ -250,9 +281,9 @@ mod tests {
         std::fs::create_dir_all(electron.parent().unwrap()).unwrap();
         std::fs::write(&electron, r#"{"schemaVersion":15,"shape":"portrait","size":320}"#).unwrap();
 
-        let (prefs, settings) = Prefs::open(Some(root.clone()));
+        let (mut prefs, settings) = Prefs::open(Some(root.clone()));
         assert_eq!((settings.shape, settings.size), (Shape::Portrait, 320));
-        prefs.save(&Settings { size: 400, ..settings });
+        prefs.save(&Settings { size: 400, ..settings }).unwrap();
 
         let (_, reopened) = Prefs::open(Some(root.clone()));
         assert_eq!(reopened.size, 400);

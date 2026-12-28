@@ -676,6 +676,9 @@ impl BubbleOverlay {
                         cx.notify();
                     }))
                     .child(tabs.flex_shrink_0())
+                    .when(!self.prefs.warning().is_empty(), |panel| {
+                        panel.child(div().flex_shrink_0().text_color(rgb(0xf97316)).child(self.prefs.warning()))
+                    })
                     .child(body.flex_shrink_0()),
             );
         if mode == Scrollbar::Hidden {
