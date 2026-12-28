@@ -71,10 +71,12 @@ The capture loop in `rust/app/src/camera.rs` asks `Selection` in `rust/core/src/
 | Live | Camera disappears, or its frames cannot be read or decoded | Discard the picture and glow, say that the camera was disconnected and wait for the same camera. |
 | Waiting | Retry | Open the same path or a unique name match. Keep waiting if neither matches. |
 | Opening or waiting | Permission refused | Show the permission message and stop timed attempts. |
+| Live | A Scene names a missing camera | Use the first camera in the newest scan with the Scene quality. Wait if the list is empty. |
 | Live | Menu or Scene names the running camera | Keep its stream and apply any new quality in place. |
 | Any | Person or Scene picks a different camera | Drop the previous camera's channel, discard its picture and glow, show "Starting camera." and try the choice on the next pass. |
 
-The tests `first_start_matches_a_saved_name_only_once_or_returns_to_default`,
+The tests `missing_scene_camera_uses_the_newest_default_and_scene_quality`,
+`first_start_matches_a_saved_name_only_once_or_returns_to_default`,
 `menu_and_scene_reuse_the_returned_camera_and_retry_a_quick_switch_back`,
 `busy_then_freed_and_a_new_choice_while_waiting`,
 `starting_another_camera_clears_the_picture_glow_and_drag`,

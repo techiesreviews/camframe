@@ -23,3 +23,17 @@ Both `full_level_*` tests now pass. They check the requested native level, inclu
 and show, a switch change, a link exit, reduced motion and the guide. The restart test reads
 the saved preferences while Full screen is still active. Rust remembers the Compact switch
 where 0.9.0 always started on top.
+
+## Scene cameras
+
+The simulated camera test opened b, then supplied a new list with new first and b second.
+A Scene named a missing camera without changing the menu choice. The test first timed out
+waiting for another open. It now opens new at the Scene's 480p quality.
+
+## Results
+
+Repeated the failing and passing cases in this branch's own Cargo target folder.
+Agent Kit doctor passed 12 checks. The affected Node run passed 14 and skipped one.
+Rust formatting and Clippy passed. Rust passed 166 tests and ignored the manual timing
+probe. The full Node suite passed 573 and skipped two checks that need release tags.
+No browser, Electron or hardware run was part of these checks.

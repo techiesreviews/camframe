@@ -202,3 +202,9 @@ and place. If the display is gone, the camera returns to the primary display.
 A Scene chosen from the tray, a shortcut or Settings changes the look immediately.
 Leaving Full screen restores its size and place. A Scene without a place uses the place
 from before Full screen. Prompter Scene cues and saves with apply enabled return to Compact.
+
+### Scene cameras
+
+A Scene looks up its camera in the newest device list. If the camera is missing,
+CamFrame uses the first available camera with the Scene's quality. If a running camera
+disconnects, CamFrame waits for that camera to return (ADR 0051).
