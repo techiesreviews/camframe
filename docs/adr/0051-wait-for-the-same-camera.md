@@ -37,6 +37,8 @@ waits for that actual camera if it drops out. The next launch tries the saved ch
 Choosing the running camera in the menu or applying a Scene that names it keeps the stream
 open. A quality change goes to that stream. If a rapid switch back finds the camera still
 busy, CamFrame retries after one second.
+A Scene that names a missing camera uses the first camera in the newest list. If that one is
+already running, its stream stays open. A switch to another camera clears the old picture first.
 
 A camera may return under a new path. When the old path is missing, CamFrame accepts a name
 only if exactly one device matches it. Two devices with that name leave CamFrame waiting.

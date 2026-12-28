@@ -10,7 +10,7 @@ on Linux x86_64 with Node 24.22.2 and npm 11.19.1. The workspace version stayed 
 | Agent Kit doctor | 12 of 12 passed |
 | Agent Kit unit --affected | No tests selected |
 | cargo test -p camframe-core --locked | 91 passed |
-| cargo test -p camframe-rust --locked | 63 passed, one timing probe ignored |
+| cargo test -p camframe-rust --locked | 65 passed, one timing probe ignored |
 | cargo fmt --all --check and workspace Clippy with warnings denied | Passed |
 | npm test | 573 passed, two skipped |
 | git diff --check | Passed |
@@ -45,3 +45,7 @@ refusal, clearing a lost picture during a drag and moving a rounded image by ten
 No real camera, screen, browser, packaged app or release build was used. Windows and macOS
 still need hardware checks for driver errors, hot plugging and dragging on a scaled display.
 This run records local tests only.
+
+The last review added two behaviours, each with a test that failed first. Choosing another camera
+clears the old picture and shows "Starting camera." until the new one opens. A running camera whose
+frames can no longer be decoded says at once that it was disconnected.
