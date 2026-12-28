@@ -130,3 +130,13 @@ If any did not fit, the line below Import gives both counts for six seconds.
 
 Checks include `scene_import_contract`, `import_counts_additions_replacements_and_skips`
 and `import_summary_shows_both_counts_for_six_seconds`.
+
+## Replacing Rust settings on disk
+
+`PreferencesStore::write` leaves identical content alone. For a valid current file it
+tries to refresh the spare. `replace` flushes each temporary file before renaming it.
+If Windows blocks the main rename, a direct write requires a successful spare refresh
+or a missing or damaged main file. Otherwise the original stays in place and Settings
+shows the save warning. A normal rename can succeed without a spare refresh.
+
+Checks include `blocked_rename_requires_a_fresh_spare` and `a_broken_file_loads_the_last_good_copy`.

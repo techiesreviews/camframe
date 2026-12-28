@@ -1,11 +1,9 @@
 //! Where Preferences live on disk: `preferences.json`, written in one step, plus the last good copy.
 //! Mirrors `src/preferences-store.js` of CamFrame 0.9.0.
 //!
-//! A save writes a temporary file, flushes it, then renames it over `preferences.json`, so a crash
-//! leaves the old file or the new one, never a cut-off one. Before each save the current file, when
-//! it is complete, becomes `preferences.last-good.json`; a broken `preferences.json` then loads that
-//! copy instead of starting from defaults. A missing `preferences.json` still means "no saved
-//! Preferences".
+//! A save writes a temporary file, flushes it, then renames it over `preferences.json`. On Windows
+//! a blocked rename can update a valid file in place only after its contents have been flushed
+//! to `preferences.last-good.json`. A damaged file loads that copy. A missing file starts fresh.
 //!
 //! The Rust app keeps its own folder ("CamFrame Rust"), so CamFrame 0.9.0 keeps working untouched
 //! beside it. On its first start it copies 0.9.0's Preferences once (`adopt_from`).
@@ -141,6 +139,10 @@ impl PreferencesStore {
     }
 
     pub fn write(&self, text: &str) -> io::Result<()> {
+        self.write_with(text, replace)
+    }
+
+    fn write_with(&self, text: &str, publish: impl Fn(&Path, &str, bool) -> io::Result<()>) -> io::Result<()> {
         if let Some(kind) = self.session_read_error.get() {
             return Err(io::Error::new(kind, "Preferences could not be read in this session; restart before saving"));
         }
@@ -154,14 +156,13 @@ impl PreferencesStore {
             // later save can read it, including saves from the app's startup migration.
             Err(error) => return Err(error),
         };
-        if let Some(current) = current
-            && is_document(&current)
-            && current != text
-        {
-            // The copy is a spare: failing to refresh it must not cost the save itself.
-            let _ = replace(&self.last_good, &current, false);
-        }
-        replace(&self.path, text, true)
+        let allow_in_place = match current {
+            Some(current) if current == text => return Ok(()),
+            // A normal rename is safe even if the spare could not be refreshed.
+            Some(current) if is_document(&current) => publish(&self.last_good, &current, false).is_ok(),
+            _ => true,
+        };
+        publish(&self.path, text, allow_in_place)
     }
 
     /// On the first start (no Preferences of its own yet), copy the Preferences of CamFrame 0.9.0
@@ -202,7 +203,9 @@ fn replace(file: &Path, text: &str, in_place_when_blocked: bool) -> io::Result<(
                     && cfg!(target_os = "windows")
                     && error.kind() == io::ErrorKind::PermissionDenied =>
             {
-                fs::write(file, text)?;
+                let mut handle = File::create(file)?;
+                handle.write_all(text.as_bytes())?;
+                handle.sync_all()?;
                 Ok(false)
             }
             Err(error) => Err(error),
@@ -324,6 +327,50 @@ mod tests {
             );
             fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[test]
+    fn blocked_rename_requires_a_fresh_spare() {
+        let root = folder("blocked-rename");
+        let store = PreferencesStore::in_folder(&root);
+        let original = r#"{"size":320}"#;
+        let next = r#"{"size":350}"#;
+        store.write(original).unwrap();
+        fs::write(&store.last_good, r#"{"size":300}"#).unwrap();
+
+        // Simulate a blocked rename and an interrupted direct write on any platform.
+        let blocked = |file: &Path, _: &str, allow_in_place: bool| {
+            if allow_in_place {
+                fs::write(file, "{")?;
+                return Err(io::Error::other("interrupted"));
+            }
+            Err(io::ErrorKind::PermissionDenied.into())
+        };
+        assert_eq!(store.write_with(next, blocked).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(PreferencesStore::in_folder(&root).read().as_deref(), Some(original));
+        assert_eq!(fs::read_to_string(&store.last_good).unwrap(), r#"{"size":300}"#);
+        store.write_with(original, |_, _, _| panic!("unchanged")).unwrap();
+
+        let error = store
+            .write_with(next, |file, text, allow| {
+                if file == store.last_good.as_path() {
+                    assert!(!allow);
+                    replace(file, text, allow)
+                } else {
+                    blocked(file, text, allow)
+                }
+            })
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert_eq!(PreferencesStore::in_folder(&root).read().as_deref(), Some(original));
+        store
+            .write_with(next, |file, text, allow| {
+                assert!(allow, "the current file is incomplete");
+                fs::write(file, text)
+            })
+            .unwrap();
+        assert_eq!(store.read().as_deref(), Some(next));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
