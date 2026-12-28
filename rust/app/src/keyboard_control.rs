@@ -339,7 +339,8 @@ mod tests {
         let stop = view.update_in(cx, |this, window, cx| {
             window.activate_window();
             // GitHub's Mac and Windows ask for less motion. Tests choose that themselves, so the
-            // computer's own setting is not read again while they run.
+            // computer's own setting is not read again while they run. Contrast and scrollbar settings are
+            // read in the same place, so a test that needs those sets `accessibility_scan` back.
             this.accessibility_scan = Instant::now() + std::time::Duration::from_secs(3600);
             cx.set_reduce_motion(false);
             if this.guide_step.is_some() {

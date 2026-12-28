@@ -195,7 +195,8 @@ Downloads include `LICENSE.txt`. The Mac application also includes it in `Conten
 
 Full screen stays above other windows through the exit animation. Changing Always on top
 sets the level for Compact. Every start opens the camera on top, in Compact, with its last
-size and place. If the display is gone, the camera returns to the primary display.
+size and place. If the display is gone, the camera returns to the primary display. If the computer
+reports no display for a moment, the camera stays where it is.
 
 ### Scenes in Full screen
 

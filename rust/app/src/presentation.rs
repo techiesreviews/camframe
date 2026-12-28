@@ -150,7 +150,7 @@ impl BubbleOverlay {
                     self.settings.position = Some(healed.origin());
                     self.save_now();
                 }
-            } else {
+            } else if !areas.is_empty() {
                 let target = window.display(cx).map(|display| rect_of(display.bounds())).unwrap_or(primary);
                 platform::set_bounds(window, target, cx);
                 self.sync_capture_view(window, cx);
