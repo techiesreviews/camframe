@@ -530,7 +530,7 @@ fn sanitize(input: &Value, include_scenes: bool) -> Settings {
     settings
 }
 
-fn sanitize_scene(input: &Value) -> Option<Scene> {
+pub(crate) fn sanitize_scene(input: &Value) -> Option<Scene> {
     let id = string(input.get("id")).map(|id| js::slice_utf16(id, 64)).unwrap_or_default();
     let name = string(input.get("name")).map(|name| js::slice_utf16(js::trim(name), 40)).unwrap_or_default();
     if id.is_empty() || name.is_empty() || !js::truthy(input.get("settings")) {

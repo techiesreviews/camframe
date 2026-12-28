@@ -120,3 +120,13 @@ All three tabs share the message. `Announcer::watch` says it once while it stand
 
 Checks include `save_notice_lasts_until_success`, `startup_keeps_the_load_outcome_after_automatic_migration_and_saves`
 and `a_failed_first_copy_shows_the_old_settings_and_is_tried_again`.
+
+## Importing Rust Scenes
+
+`import_scenes` reads valid Scenes and `merge_scenes` replaces matches or fills free slots.
+At capacity, a new Scene is skipped and a match can still replace a Scene. The shared
+`importedCount` keeps its 0.9.0 meaning. `import_status` shows the number added or replaced.
+If any did not fit, the line below Import gives both counts for six seconds.
+
+Checks include `scene_import_contract`, `import_counts_additions_replacements_and_skips`
+and `import_summary_shows_both_counts_for_six_seconds`.

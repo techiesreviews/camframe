@@ -41,6 +41,14 @@ fn export_start_folder(
     if is_dir(&documents) { documents } else { home }
 }
 
+fn import_status(applied: usize, skipped: usize) -> (String, bool) {
+    if skipped == 0 {
+        (format!("Imported {applied}"), true)
+    } else {
+        (format!("Imported {applied}. {skipped} did not fit."), false)
+    }
+}
+
 /// How long the Import or Export result stays on screen: a short tick on success, longer for a reason
 /// the person has to read.
 fn scene_status_ms(ok: bool) -> u64 {
@@ -287,8 +295,8 @@ impl BubbleOverlay {
                     Ok(imported) => {
                         this.settings = imported.library.settings;
                         this.sync_color_input(cx);
-                        this.scene_status = format!("Imported {}", imported.imported_count);
-                        this.scene_status_ok = true;
+                        (this.scene_status, this.scene_status_ok) =
+                            import_status(imported.applied_count, imported.skipped_count);
                         this.scene_edits.clear_delete();
                         this.save_now();
                         this.update_tray_scenes();
@@ -901,6 +909,9 @@ impl BubbleOverlay {
                     if status {
                         if self.scene_status_ok {
                             self.scene_status.clone()
+                        } else if label == "Import" {
+                            // The line below gives the result, including partial imports.
+                            label.into()
                         } else {
                             format!("Not {}", label.to_lowercase() + "ed")
                         }
@@ -957,6 +968,15 @@ mod parity_tests {
         assert_eq!(export_start_folder(None, Some(home.clone()), |_| false), home);
         assert_eq!(export_start_folder(None, None, |_| true), std::env::temp_dir());
     }
+    #[test]
+    fn import_summary_shows_both_counts_for_six_seconds() {
+        assert_eq!(import_status(4, 0), ("Imported 4".into(), true));
+        let (message, ok) = import_status(1, 3);
+        assert_eq!(message, "Imported 1. 3 did not fit.");
+        assert_eq!(scene_status_ms(ok), 6000);
+        assert!(shows_scene_error(true, ok, 5999, 6000));
+    }
+
     #[test]
     fn a_failed_import_or_export_shows_its_reason_for_six_seconds() {
         assert_eq!(scene_status_ms(false), 6000);
