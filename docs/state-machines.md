@@ -91,3 +91,9 @@ cover these moves with invented devices. See [ADR 0051](adr/0051-wait-for-the-sa
   change that destination. A hidden camera stays hidden when a manual Scene changes.
 - A link Scene, including a save with apply enabled, returns to Compact. Size and position
   cues do too. The Full screen action stays full. The GPUI tests named `full_scene_*` cover these moves.
+
+## Rust frame on startup
+
+A new install starts at 0 px with white selected. A first copy from 0.9.0 keeps the live
+frame and writes its marker in the same step. An unmarked Rust file resets once. A marked
+file keeps the frame. The store and Preferences tests cover each starting point.

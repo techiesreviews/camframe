@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 
+pub const FRAME_DEFAULTS_VERSION: u8 = 1;
 pub const APP_FOLDER: &str = "CamFrame Rust";
 pub const ELECTRON_FOLDER: &str = "CamFrame";
 pub const PREFERENCES_FILE: &str = "preferences.json";
@@ -171,10 +172,13 @@ impl PreferencesStore {
             return Ok(false);
         }
         let Ok(text) = fs::read_to_string(electron_file) else { return Ok(false) };
-        if !is_document(&text) {
-            return Ok(false);
+        let Ok(Value::Object(mut document)) = serde_json::from_str(&text) else { return Ok(false) };
+        // Publish the marker and the copy together. Never fall back to an in-place first write.
+        document.insert("rustFrameDefaultsVersion".into(), FRAME_DEFAULTS_VERSION.into());
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder)?;
         }
-        self.write(&text)?;
+        replace(&self.path, &serde_json::to_string_pretty(&document)?, false)?;
         Ok(true)
     }
 }
@@ -380,7 +384,11 @@ mod tests {
         fs::write(&electron, r#"{"shape":"rounded"}"#).unwrap();
         let store = PreferencesStore::in_folder(&root);
         assert!(store.adopt_from(&electron).unwrap());
-        assert_eq!(store.read().as_deref(), Some(r#"{"shape":"rounded"}"#));
+        // Simulate stopping immediately after adoption, before the app can save anything.
+        let reopened = PreferencesStore::in_folder(&root);
+        let copy: Value = serde_json::from_str(&reopened.read().unwrap()).unwrap();
+        assert_eq!(copy["rustFrameDefaultsVersion"], 1);
+        assert_eq!(copy["shape"], "rounded");
         fs::write(&electron, r#"{"shape":"portrait"}"#).unwrap();
         assert!(!store.adopt_from(&electron).unwrap(), "only the first start copies");
         assert_eq!(fs::read_to_string(&electron).unwrap(), r#"{"shape":"portrait"}"#, "0.9.0's file is untouched");
