@@ -110,3 +110,13 @@ After both animations finish, Compact uses the latest switch value. Reduced moti
 applies it immediately. Showing the camera reapplies the current level. Every start is
 Compact and on top, with the last size and place. The two `full_level_*` tests
 cover the window commands and a restart during Full screen.
+
+## Saving Rust settings
+
+`Prefs::open` starts with saving enabled unless app data is unavailable, the first copy fails
+or the main file cannot be read. In those cases Settings keeps a warning until restart.
+A write error leaves saving enabled. The next successful `Prefs::save` clears the warning.
+All three tabs share the message. `Announcer::watch` says it once while it stands.
+
+Checks include `save_notice_lasts_until_success`, `startup_keeps_the_load_outcome_after_automatic_migration_and_saves`
+and `a_failed_first_copy_shows_the_old_settings_and_is_tried_again`.
