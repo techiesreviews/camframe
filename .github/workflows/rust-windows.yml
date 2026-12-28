@@ -141,6 +141,14 @@ jobs:
           Start-Process (Join-Path $install 'Uninstall.exe') -ArgumentList '/S' -Wait
           if (Test-Path $installed) { throw 'Uninstall left the binary behind' }
 
+      - name: Name the test files
+        # A release keeps its own names. A test file starts with its build time (UTC), so it cannot be mistaken for one.
+        if: github.ref_type != 'tag'
+        shell: bash
+        run: |
+          stamp=$(date -u +%Y-%m-%d-%H%M)
+          for file in dist/CamFrame-Rust-*; do mv "$file" "dist/Test-$stamp-${file#dist/}"; done
+
       - name: Upload the Windows build
         uses: actions/upload-artifact@v7
         with:
