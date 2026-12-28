@@ -370,6 +370,16 @@ mod tests {
             assert_eq!(saved.position, Some(compact.origin()));
             assert_eq!(saved.size, this.size());
             assert!(saved.overlay_visible);
+            // A placed Scene chosen in Full screen is where the next start opens.
+            this.settings = this.settings.with_patch(&serde_json::json!({"presets":[
+                {"id":"desk","name":"Desk","settings":{"size":210,"position":{"x":80,"y":90}}}
+            ]}));
+            this.apply_scene_at(0, window, cx);
+            assert!(this.presentation.fullscreen);
+            this.save_now();
+            let dir = std::env::temp_dir().join(format!("camframe-keys-{}-restart", std::process::id()));
+            let (_, saved) = Prefs::open(Some(dir));
+            assert_eq!(saved.position, Some(camframe_core::settings::Point { x: 80, y: 90 }));
         });
     }
 
