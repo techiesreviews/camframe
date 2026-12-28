@@ -75,4 +75,4 @@ See the [Rust guide](rust/README.md) for builds, keyboard controls and checks, a
 
 ## Try the newest test build
 
-Every change merged into `dev` makes unsigned test downloads for Windows and macOS. Open [the test builds page](https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev), click the newest finished run, and pick a download from its list (a run takes 20 to 40 minutes; one with a red cross still lists the builds that worked). You need to be signed in to GitHub, and GitHub keeps the files for 90 days.
+Every change merged into `dev` makes unsigned test downloads for Windows and macOS. Open [the test builds page](https://github.com/techiesreviews/camframe/actions/workflows/dev-test-build.yml?query=branch%3Adev), click the newest finished run, and pick a download from its list (a run takes 20 to 40 minutes; one with a red cross still lists the builds that worked). You need to be signed in to GitHub, and GitHub keeps the files for 90 days. The app files start with `Test-` and the build time (UTC), because the version inside stays the same until a release.
