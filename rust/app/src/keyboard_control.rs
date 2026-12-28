@@ -371,6 +371,21 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn a_scene_without_a_place_follows_a_cue_that_just_left_full_screen(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("cue-then-scene", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.settings = this
+                .settings
+                .with_patch(&serde_json::json!({"presets":[{"id":"free","name":"Free","settings":{"size":230}}]}));
+            this.set_fullscreen(true, window, cx);
+            this.run_link_command("cue", &serde_json::json!({"size":200,"position":{"x":100,"y":150}}), window, cx);
+            let cue = this.settings.position.unwrap();
+            this.apply_scene_at(0, window, cx);
+            assert_eq!(this.settings.position, Some(cue));
+        });
+    }
+
     fn full_scene_case(cx: &mut TestAppContext, name: &str, cue: Option<serde_json::Value>) {
         use camframe_core::{
             geometry,
@@ -399,6 +414,14 @@ mod tests {
                 assert_eq!(status, 200, "{reply}");
                 assert_eq!(reply["view"]["mode"], "compact");
                 assert!(!this.presentation.fullscreen);
+                let scene = match name {
+                    "placed" => "Desk",
+                    "unplaced" | "stored" => "Free",
+                    "save" => "Saved",
+                    _ => "Size ",
+                };
+                let said = this.announcer.text().to_owned();
+                assert!(said.starts_with("Full screen off. ") && said.contains(scene), "{name}: {said}");
                 if name == "stored" || name == "unplaced" {
                     assert_eq!(this.settings.position, Some(original.origin()));
                     assert_eq!(this.settings.size, 230);

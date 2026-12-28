@@ -119,6 +119,8 @@ New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
 $prefsFile = Join-Path $settingsDir "CamFrame Rust\preferences.json"
 # WS_EX_TRANSPARENT: set while clicks pass through the window.
 $WS_EX_TRANSPARENT = 0x20
+# WS_EX_TOPMOST: set while the window stays above other windows.
+$WS_EX_TOPMOST = 0x8
 $winX = 200
 $winY = 150
 $cropX = 160
@@ -330,6 +332,7 @@ try {
     if (Is-Magenta $lCenter)             { $failures += "Landscape center is transparent" }
     if ($landscapeHeight -ne 264)        { $failures += "Landscape window height is $landscapeHeight, expected 264" }
 
+    if (-not ($gwlExStyle -band $WS_EX_TOPMOST)) { $failures += "The window does not start above other windows" }
     if (-not $clickThroughAtRest)        { $failures += "Clicks do not pass through the window at rest" }
     if (-not $takesClicksOnCamera)       { $failures += "The window does not take clicks on the camera" }
     if (-not $passesInEmptyCorner)       { $failures += "Clicks do not pass through the empty corner around the circle" }
@@ -396,6 +399,7 @@ try {
         if (Is-Magenta ($fullBmp.GetPixel($probe[0],$probe[1]))) { $failures += 'Full screen camera does not cover a display corner' }
     }
     $fullBmp.Dispose()
+    if (-not ((Ex-Style) -band $WS_EX_TOPMOST)) { $failures += "Full screen is not above other windows" }
     if (-not $fullscreenWorked) { $failures += "Full screen toolbar did not fill display: $($rect | Out-String)" }
     [void][Win32Verify]::SetForegroundWindow($hwnd)
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')

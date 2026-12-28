@@ -100,8 +100,13 @@ impl BubbleOverlay {
         geometry::plan_compact_layout(request, area, Some(current)).map(|plan| (plan, area)).map_err(|error| error.0)
     }
     fn apply_link_scene(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let left_full_screen = self.presentation.fullscreen;
         self.apply_scene_at(index, window, cx);
         self.set_fullscreen(false, window, cx);
+        if left_full_screen {
+            // One sentence, because a new one replaces a sentence that still waits to be read.
+            self.announcer.say(format!("Full screen off. {}", self.settings.presets[index].name));
+        }
     }
 
     fn apply_link_cue(&mut self, body: &Value, window: &mut Window, cx: &mut Context<Self>) -> (u16, Value) {
@@ -175,6 +180,7 @@ impl BubbleOverlay {
         let left_full_screen = self.presentation.fullscreen;
         self.change_mode(false, window, cx);
         self.presentation.compact = None;
+        self.presentation.before_fullscreen = None;
         self.settings.size = plan.size;
         self.settings.position = Some(plan.position);
         if !keep {

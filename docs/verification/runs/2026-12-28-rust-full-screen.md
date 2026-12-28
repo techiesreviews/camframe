@@ -32,7 +32,11 @@ waiting for another open. It now opens new at the Scene's 480p quality.
 ## Results
 
 Repeated the failing and passing cases in this branch's own Cargo target folder.
+The review asked for more cases. After a Prompter Scene cue a screen reader heard only "Full screen
+off", now also the Scene's name. A Scene without a place ignored the place of a cue that had just left
+Full screen. A failed first copy showed default settings. Six tests failed before these fixes.
+The desktop checks at GitHub now also read the window level at start and in Full screen.
 Agent Kit doctor passed 12 checks. The affected Node run passed 14 and skipped one.
-Rust formatting and Clippy passed. Rust passed 166 tests and ignored the manual timing
-probe. The full Node suite passed 573 and skipped two checks that need release tags.
+Rust formatting and Clippy passed. Rust passed 170 tests and ignored the manual timing
+probe. The full Node suite passed 574 and skipped two checks that need release tags.
 No browser, Electron or hardware run was part of these checks.

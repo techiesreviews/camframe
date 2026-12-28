@@ -91,13 +91,16 @@ cover these moves with invented devices. See [ADR 0051](adr/0051-wait-for-the-sa
   uses the original Compact origin, even after a placed Scene.
 - Leaving checks the destination against the remaining displays. A Scene during exit can
   change that destination. A hidden camera stays hidden when a manual Scene changes.
+- A cue or a shape change that leaves Full screen picks a new place. A Scene without a place
+  then stays there, also while the camera is still moving.
 - A link Scene, including a save with apply enabled, returns to Compact. Size and position
   cues do too. The Full screen action stays full. The GPUI tests named `full_scene_*` cover these moves.
 
 ## Rust frame on startup
 
 A new install starts at 0 px with white selected. A first copy from 0.9.0 keeps the live
-frame and writes its marker in the same step. An unmarked Rust file resets once. A marked
+frame and writes its marker in the same step (ADR 0054). When the copy fails, that run uses the
+0.9.0 settings and saves nothing, and the next start tries again. An unmarked Rust file resets once. A marked
 file keeps the frame. The store and Preferences tests cover each starting point.
 
 ## Rust window level

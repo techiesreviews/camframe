@@ -7,6 +7,7 @@ pub(super) struct Presentation {
     pub applied_on_top: Option<bool>,
     pub compact: Option<Rect>,
     // A placed Scene changes the return target, but a later unplaced Scene still uses this origin.
+    // A cue or shape that picks a new Compact place clears it.
     pub before_fullscreen: Option<Point>,
     pub transition: Option<(Rect, Rect, Instant)>,
     pub surface_transition: Option<(f64, Instant)>,
@@ -108,11 +109,13 @@ impl BubbleOverlay {
     }
 
     pub(super) fn change_mode(&mut self, fullscreen: bool, window: &Window, cx: &App) {
+        if fullscreen != self.presentation.fullscreen {
+            self.presentation.applied_on_top = None;
+        }
         self.presentation.change_mode(fullscreen, cx.reduce_motion(), Instant::now());
         if cx.reduce_motion() {
             self.presentation.transition = None;
         }
-        self.presentation.applied_on_top = None;
         self.sync_window_level(window);
     }
 
