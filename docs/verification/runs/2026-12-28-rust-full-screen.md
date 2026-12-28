@@ -43,9 +43,11 @@ No browser, Electron or hardware run was part of these checks.
 
 ## After the second review
 
-The counts above are from before this round. Two tests failed on GitHub's Mac, which asks for less
+The counts above are from before this round. After it, Rust passed 171 tests and ignored the manual
+timing probe, and Rust formatting and Clippy passed. Two tests failed on GitHub's Mac, which asks for less
 motion: `full_level_follows_mode_until_exit_finishes` and `full_scene_manual`. They need the exit
-animation, so they now turn motion on. The app itself was right. A new test checks that a Scene cue
+animation, so they now turn motion on. With less motion asked for on Linux, the same two failed. The
+app itself was right. GitHub's Mac repeats them on this change's pull request. A new test checks that a Scene cue
 in Compact says only the Scene's name.
 
 The Mac check has a `--self-test`. It shows that a toolbar that stays, or a picture that never comes,
@@ -54,3 +56,7 @@ colours. A real toolbar kept on the screen on purpose was not tried.
 
 Not proven on a real desktop: Full screen while Always on top is off. Every start turns that switch
 on, and the desktop checks do not turn it off. The `full_level_*` tests cover it in a test window.
+
+When the computer reported no screens for a moment, a Scene, leaving Full screen or the check for
+changed screens could move the camera to a made-up screen. It now stays in place. The test failed
+before the change.

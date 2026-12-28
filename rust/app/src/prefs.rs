@@ -163,14 +163,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let electron = electron_preferences(&root);
         std::fs::create_dir_all(electron.parent().unwrap()).unwrap();
-        std::fs::write(&electron, r##"{"schemaVersion":15,"size":320,"borderWidth":6,"borderColor":"#ff8800"}"##)
-            .unwrap();
+        let old = r##"{"schemaVersion":15,"size":320,"borderWidth":6,"borderColor":"#ff8800"}"##;
+        std::fs::write(&electron, old).unwrap();
         // A plain file where the app's own folder should be stops the copy.
         std::fs::write(root.join(APP_FOLDER), "").unwrap();
         let (prefs, settings) = Prefs::open(Some(root.clone()));
         assert_eq!((settings.size, settings.border_width), (320, 6));
         prefs.save(&settings);
         assert!(root.join(APP_FOLDER).is_file(), "nothing is written over it");
+        assert_eq!(std::fs::read_to_string(&electron).unwrap(), old, "0.9.0 is read-only");
         std::fs::remove_file(root.join(APP_FOLDER)).unwrap();
         let (_, settings) = Prefs::open(Some(root.clone()));
         assert_eq!((settings.size, settings.border_width, settings.border_color.as_str()), (320, 6, "#ff8800"));

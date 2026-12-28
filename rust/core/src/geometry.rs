@@ -51,6 +51,10 @@ pub fn window_size(shape: Shape, size: u32) -> Rect {
 }
 
 pub fn restore_compact(saved: Rect, areas: &[Rect], primary: Rect, margin: u32) -> Rect {
+    // A computer can briefly report no screens, for example while one is plugged in.
+    if areas.is_empty() {
+        return saved;
+    }
     on_screen_base(saved, areas, primary, margin)
 }
 
@@ -439,6 +443,7 @@ mod tests {
         let primary = Rect::new(0, 0, 1920, 1080);
         assert_eq!(restore_compact(compact, &[primary], primary, 32), Rect::new(1582, 676, 324, 390));
         assert_eq!(restore_compact(compact, &[Rect::new(1920, 0, 1920, 1080)], primary, 32), compact);
+        assert_eq!(restore_compact(compact, &[], primary, 32), compact, "no screens reported: stay in place");
     }
 
     const AREA: Rect = Rect { x: 0, y: 0, width: 1920, height: 1040 };
