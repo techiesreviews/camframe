@@ -72,8 +72,13 @@ impl Prefs {
         }
         let result =
             serde_json::to_string_pretty(&RustPreferences { settings, frame_defaults_version: FRAME_DEFAULTS_VERSION })
-                .map_err(|_| WRITE)
-                .and_then(|text| store.write(&text).map_err(|_| WRITE));
+                .map_err(std::io::Error::from)
+                .and_then(|text| store.write(&text))
+                .map_err(|error| {
+                    // Settings shows a plain reason. The log keeps the exact one.
+                    eprintln!("CamFrame: could not save Preferences to {}: {error}", store.path().display());
+                    WRITE
+                });
         self.warning = result.err().unwrap_or_default();
         result
     }
