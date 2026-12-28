@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-25. Applies to CamFrame (Electron).
+Accepted for CamFrame (Electron) on 2026-12-25 and extended to CamFrame Rust on 2026-12-28.
 
 ## Context
 

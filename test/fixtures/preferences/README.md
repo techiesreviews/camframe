@@ -6,7 +6,7 @@ Each file has the shape `{ "contract": string, "version": 1, "cases": [...] }`. 
 
 | File | Entry point | Case fields |
 | --- | --- | --- |
-| `sanitize.json` | `sanitizeSettings(input)` | `input`: untrusted settings object. `expected`: the sanitized Preferences document. |
+| `sanitize.json` | `sanitizeSettings(input)` | `input`: untrusted settings object. `expected`: the sanitized Preferences document. For Rust, fields in `expectedRust` replace the matching top-level fields in `expected`. |
 | `load.json` | `preferencesFromDocument(text)` | `document`: a JSON value written as the file, or `documentText`: raw file text (may be invalid JSON). Neither field means the file is missing. `expected`: the launch settings. |
 | `scene-import.json` | `importScenes(existingScenes, payload)` | `existing`: current Scenes. `payload`: the parsed import file. `expected`: `{ "scenes": [...], "importedCount": n }` or `{ "error": string }`. |
 

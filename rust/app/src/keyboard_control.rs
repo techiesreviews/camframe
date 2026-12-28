@@ -113,14 +113,17 @@ impl BubbleOverlay {
                 format!("Size {size}")
             }
             GeometryAction::Pan(x, y) => {
-                let Some(view) = self.framing_view(window) else { return };
-                let next = camframe_core::framing::camera_position_after_drag(
-                    self.settings.camera_position,
-                    (x as f64, y as f64),
-                    view,
-                );
-                self.patch_settings(serde_json::json!({"cameraPosition":next}), window, cx);
-                format!("Camera position {:.0}, {:.0} percent", next.x, next.y)
+                if let Some(view) = self.framing_view(window) {
+                    let next = camframe_core::framing::camera_position_after_drag(
+                        self.settings.camera_position,
+                        (x as f64, y as f64),
+                        view,
+                    );
+                    self.patch_settings(serde_json::json!({"cameraPosition":next}), window, cx);
+                    format!("Camera position {:.0}, {:.0} percent", next.x, next.y)
+                } else {
+                    "No camera picture to move".to_owned()
+                }
             }
             GeometryAction::ZoomIn | GeometryAction::ZoomOut => {
                 let direction = if action == GeometryAction::ZoomIn { -1.0 } else { 1.0 };
@@ -410,6 +413,77 @@ mod tests {
             assert_eq!(scene.choice, menu.choice);
             assert_eq!(scene.resolution, camframe_core::settings::Resolution::R720);
         });
+    }
+
+    #[gpui::test]
+    fn framing_without_a_picture_answers_the_arrow_key(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("no-picture", cx);
+        view.update_in(cx, |this, window, cx| this.toggle_framing(window, cx));
+        cx.simulate_keystrokes("right");
+        assert_eq!(said(&view, cx), "No camera picture to move");
+    }
+
+    #[gpui::test]
+    fn unavailable_clears_the_picture_glow_and_drag(cx: &mut TestAppContext) {
+        use crate::camera::{CameraSlot, lock_unpoisoned};
+        let (view, cx) = overlay("lost-picture", cx);
+        let before = view.update_in(cx, |this, window, cx| {
+            this.toggle_framing(window, cx);
+            this.slot = std::sync::Arc::new(CameraSlot::default());
+            let image = std::sync::Arc::new(gpui::RenderImage::new(smallvec::SmallVec::from_elem(
+                image::Frame::new(image::RgbaImage::new(1, 1)),
+                1,
+            )));
+            this.frame = Some(image.clone());
+            this.halo = Some(image);
+            this.frame_sizes = Some(((1280, 720), (288, 288)));
+            let position = this.settings.camera_position;
+            this.framing_drag = Some(camframe_core::framing::FramingDrag::new(
+                (130., 200.),
+                position,
+                this.framing_view(window).unwrap(),
+            ));
+            *lock_unpoisoned(&this.slot.status) = Some(CameraStatus::Unavailable("Disconnected".into()));
+            this.pull_camera_update(window, cx);
+            assert!(
+                this.frame.is_none()
+                    && this.halo.is_none()
+                    && this.frame_sizes.is_none()
+                    && this.framing_drag.is_none()
+            );
+            position
+        });
+        cx.simulate_event(gpui::MouseMoveEvent {
+            position: gpui::point(gpui::px(160.), gpui::px(200.)),
+            pressed_button: Some(gpui::MouseButton::Left),
+            modifiers: Default::default(),
+        });
+        assert_eq!(view.read_with(cx, |this, _| this.settings.camera_position), before);
+    }
+
+    #[gpui::test]
+    fn rounded_frame_moves_ten_points_with_one_arrow(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("rounded-frame", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.toggle_framing(window, cx);
+            this.settings.size = 278;
+            this.settings.mirror = false;
+            this.frame_sizes = Some(((1280, 720), (279, 278)));
+        });
+        let left = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| {
+                camframe_core::framing::visible_source_rect(
+                    (1280, 720),
+                    (279., 278.),
+                    this.settings.camera_position,
+                    100,
+                )
+                .0
+            })
+        };
+        let start = left(cx);
+        cx.simulate_keystrokes("right");
+        assert!(((start - left(cx)) * 278. / 720. - 10.).abs() < 0.001);
     }
 
     #[gpui::test]

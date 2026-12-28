@@ -27,9 +27,8 @@ fn sanitize_contract() {
     for case in &cases {
         let actual = serde_json::to_value(sanitize_settings(&case["input"])).unwrap();
         let mut expected = case["expected"].clone();
-        // Rust keeps five decimal places so large zoomed views can pan by one pixel.
-        if name(case) == "numbers round: size and zoom to integers, framing to one decimal" {
-            expected["cameraPosition"] = json!({"x":33.333,"y":66.66});
+        if let Some(overrides) = case["expectedRust"].as_object() {
+            expected.as_object_mut().unwrap().extend(overrides.clone());
         }
         if actual != expected {
             failures.push(format!("{}\n  got:  {actual}\n  want: {}", name(case), expected));

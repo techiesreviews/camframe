@@ -185,7 +185,10 @@
       }
     },
     {
-      "name": "numbers round: size and zoom to integers, framing to one decimal",
+      "name": "size and zoom round to integers, framing keeps platform precision",
+      "expectedRust": {
+        "cameraPosition": { "x": 33.333, "y": 66.66 }
+      },
       "input": {
         "size": 300.6,
         "cameraZoom": 133.5,
