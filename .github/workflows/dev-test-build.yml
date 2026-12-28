@@ -10,11 +10,10 @@ on:
   workflow_dispatch:
   push:
     branches: [dev]
-  # A change to this file or to the package check is tried on its own pull request.
+  # A change to this file is tried on its own pull request.
   pull_request:
     paths:
       - '.github/workflows/dev-test-build.yml'
-      - 'scripts/package-check*.mjs'
 
 permissions:
   contents: read
@@ -24,58 +23,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  camframe:
-    name: CamFrame (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-x64
-            arch: x64
-            os: windows-latest
-            command: npm.cmd run dist -- --x64
-          - platform: macos-arm64
-            arch: arm64
-            os: macos-15
-            command: npm run dist:mac -- --arm64
-          - platform: macos-x64
-            arch: x64
-            os: macos-15-intel
-            command: npm run dist:mac -- --x64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build application
-        run: ${{ matrix.command }}
-
-      - name: Check the package against the source
-        run: node scripts/package-check.mjs ${{ matrix.arch }}
-
-      - name: Upload application
-        uses: actions/upload-artifact@v7
-        with:
-          name: camframe-${{ matrix.platform }}
-          path: |
-            dist/*.exe
-            dist/*.dmg
-            dist/*.zip
-          if-no-files-found: error
-          compression-level: 0
-
   rust-windows:
     name: CamFrame Rust (Windows)
     uses: ./.github/workflows/rust-windows.yml
@@ -88,7 +35,7 @@ jobs:
     name: List the downloads
     # Also when one build failed, so the others can still be found; not when a newer merge stopped this run.
     if: ${{ !cancelled() }}
-    needs: [camframe, rust-windows, rust-macos]
+    needs: [rust-windows, rust-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -103,19 +50,16 @@ jobs:
             --jq '.artifacts[] | [.name, .id] | @tsv' > artifacts.tsv
           link() {
             id=$(awk -F '\t' -v name="$1" '$1 == name { print $2; exit }' artifacts.tsv)
-            if [ -n "$id" ]; then echo "- [$2]($RUN_PAGE/artifacts/$id)"; else echo "- $2: not built, see the failed job"; fi
+            if [ -n "$id" ]; then echo "- [$2]($RUN_PAGE/artifacts/$id)"; fi
           }
           {
             echo '## Download this test build'
             echo
             echo 'Sign in to GitHub first. Each link downloads a zip; unpack it and start the app or its installer.'
             echo
-            link camframe-windows-x64 'CamFrame for Windows'
-            link camframe-macos-arm64 'CamFrame for Mac (Apple Silicon)'
-            link camframe-macos-x64 'CamFrame for Mac (Intel)'
-            link camframe-rust-windows-x64 'CamFrame Rust for Windows'
-            link camframe-rust-macos-arm64-beta 'CamFrame Rust for Mac (Apple Silicon)'
-            link camframe-rust-macos-x64-beta 'CamFrame Rust for Mac (Intel)'
+            link camframe-rust-windows-x64 'CamFrame for Windows'
+            link camframe-rust-macos-arm64-beta 'CamFrame for Mac (Apple Silicon, beta)'
+            link camframe-rust-macos-x64-beta 'CamFrame for Mac (Intel, beta)'
             echo
             echo 'These are unsigned test builds, not releases. Windows or macOS may warn before the first start.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
