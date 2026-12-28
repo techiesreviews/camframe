@@ -481,12 +481,12 @@ fn sanitize(input: &Value, include_scenes: bool) -> Settings {
     }
     if js::truthy(get("cameraPosition")) {
         let position = get("cameraPosition").map(object).unwrap_or(&EMPTY);
-        let tenth = |value: f64| js::round(js::clamp(value, 0.0, 100.0) * 10.0) / 10.0;
+        let percent = |value: f64| js::round(js::clamp(value, 0.0, 100.0) * 100_000.0) / 100_000.0;
         if let Some(x) = js::finite(position.get("x")) {
-            settings.camera_position.x = tenth(x);
+            settings.camera_position.x = percent(x);
         }
         if let Some(y) = js::finite(position.get("y")) {
-            settings.camera_position.y = tenth(y);
+            settings.camera_position.y = percent(y);
         }
     }
     if let Some(Value::Bool(flag)) = get("alwaysOnTop") {
