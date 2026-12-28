@@ -511,15 +511,6 @@ impl BubbleOverlay {
     }
 
     fn pull_camera_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let missing = lock_unpoisoned(&self.slot.missing).take();
-        if missing
-            .is_some_and(|request| request.device == self.settings.camera_id && request.choice == self.camera_choice)
-        {
-            self.settings.camera_id.clear();
-            self.settings.camera_label = "Default camera".into();
-            self.sync_capture_view(window, cx);
-            self.save_at = Some(self.now_ms() + POSITION_SAVE_DELAY_MS);
-        }
         let rejection = lock_unpoisoned(&self.slot.rejection).take();
         if let Some((rejected, resolution, message)) = rejection {
             self.camera_notice = message;

@@ -10,7 +10,7 @@ on Linux x86_64 with Node 24.22.2 and npm 11.19.1. The workspace version stayed 
 | Agent Kit doctor | 12 of 12 passed |
 | Agent Kit unit --affected | No tests selected |
 | cargo test -p camframe-core --locked | 91 passed |
-| cargo test -p camframe-rust --locked | 57 passed, one timing probe ignored |
+| cargo test -p camframe-rust --locked | 59 passed, one timing probe ignored |
 | cargo fmt --all --check and workspace Clippy with warnings denied | Passed |
 | npm test | 573 passed, two skipped |
 | git diff --check | Passed |
@@ -30,6 +30,11 @@ The old camera picker returned device zero while the chosen camera was missing.
 The capture test holds a fake read open, removes the default camera, waits through a retry,
 then returns it under a new path. It checks a busy response, a successful retry and a manual
 switch during the next loss. See [the state table](../../state-machines.md).
+
+The follow-up tests caught two failures. An empty scan triggered fallback, and naming the
+live camera dropped its driver. The tests now check that the saved choice survives, the
+menu and a snapshot Scene keep the running stream, and a quick switch back retries after
+a busy response. A GPUI test checks the requests sent by both controls.
 
 ## Unverified
 
