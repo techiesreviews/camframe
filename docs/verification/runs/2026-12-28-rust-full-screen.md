@@ -52,8 +52,10 @@ test checks that a Scene cue in Compact says only the Scene's name.
 The first run on pull request 107 failed for the same reason in a third test, on Windows and on the
 Intel Mac. All tests that open the camera window now start with motion on, whatever the computer asks
 for. On Windows two older Prompter tests also timed out. Each test window left its test picture drawing
-until all tests ended, so the added tests slowed the machine down: 18 to 20 seconds, 3.5 before. The
-picture now stops with its test.
+until all tests ended, so the added tests slowed the machine down: 18 to 22 seconds, 3.5 before. The
+picture now stops with its test, and GitHub's Windows run 52347479103 took 3.3 seconds and passed.
+The Intel Mac job of run 52347479194 passed too, with the self-test and both desktop checks. The
+Apple Silicon job got no machine in that run.
 
 The Mac check has a `--self-test`. It shows that a toolbar that stays, or a picture that never comes,
 still fails after the longer wait, and that a toolbar that hides late passes. It uses made-up
