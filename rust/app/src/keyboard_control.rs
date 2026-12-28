@@ -113,12 +113,11 @@ impl BubbleOverlay {
                 format!("Size {size}")
             }
             GeometryAction::Pan(x, y) => {
+                let Some(view) = self.framing_view(window) else { return };
                 let next = camframe_core::framing::camera_position_after_drag(
                     self.settings.camera_position,
                     (x as f64, y as f64),
-                    self.framing_surface(window),
-                    self.settings.mirror,
-                    self.settings.camera_zoom,
+                    view,
                 );
                 self.patch_settings(serde_json::json!({"cameraPosition":next}), window, cx);
                 format!("Camera position {:.0}, {:.0} percent", next.x, next.y)
@@ -140,13 +139,24 @@ impl BubbleOverlay {
     }
 
     /// The size of the picture that framing moves.
-    pub(super) fn framing_surface(&self, window: &Window) -> (f64, f64) {
-        if self.presentation.fullscreen {
+    pub(super) fn framing_view(&self, window: &Window) -> Option<FramingView> {
+        let (source, (width, height)) = self.frame_sizes?;
+        let (sw, sh) = if self.presentation.fullscreen {
             (f64::from(window.bounds().size.width), f64::from(window.bounds().size.height))
         } else {
             let (width, height) = dimensions_for(self.settings.shape, self.size());
             (f64::from(width), f64::from(height))
-        }
+        };
+        // GPUI fits the device-pixel image with Cover. Use the same fit in pointer units,
+        // including when fractional display scaling rounded one dimension.
+        let (w, h) = (f64::from(width), f64::from(height));
+        let scale = (sw / w).max(sh / h);
+        Some(FramingView {
+            source,
+            surface: (w * scale, h * scale),
+            mirrored: self.settings.mirror,
+            zoom: self.settings.camera_zoom,
+        })
     }
 
     /// Closes one layer per press and puts focus back on the control that opened it.
@@ -381,7 +391,11 @@ mod tests {
         cx.simulate_keystrokes("-");
         assert_eq!(view.read_with(cx, |this, _| this.size()), size - 10);
 
-        view.update_in(cx, |this, window, cx| this.toggle_framing(window, cx));
+        view.update_in(cx, |this, window, cx| {
+            this.toggle_framing(window, cx);
+            // The test window can receive keys before its first demo frame.
+            this.frame_sizes = Some(((640, 360), (278, 278)));
+        });
         let start = view.read_with(cx, |this, _| this.settings.clone());
         cx.simulate_keystrokes("+ + right up");
         let moved = view.read_with(cx, |this, _| this.settings.clone());

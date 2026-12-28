@@ -81,9 +81,15 @@ pub enum CameraStatus {
     Unavailable(String),
 }
 
+#[derive(Clone)]
+pub struct DisplayFrame {
+    pub source: (u32, u32),
+    pub image: BgraFrame,
+}
+
 #[derive(Default)]
 pub struct CameraSlot {
-    pub frame: Mutex<Option<BgraFrame>>,
+    pub frame: Mutex<Option<DisplayFrame>>,
     pub status: Mutex<Option<CameraStatus>>,
     pub view: Mutex<Option<OutputView>>,
     pub request: Mutex<CaptureRequest>,
@@ -231,18 +237,13 @@ fn publish_status(slot: &CameraSlot, wake: &async_channel::Sender<()>, status: C
     let _ = wake.try_send(());
 }
 
-fn publish_frame(slot: &CameraSlot, wake: &async_channel::Sender<()>, frame: BgraFrame) {
-    let halo = halo_for(slot, &frame);
-    store_frame(slot, wake, frame, halo);
-}
-
 /// The glow for a frame, when the glow is on.
 fn halo_for(slot: &CameraSlot, frame: &BgraFrame) -> Option<BgraFrame> {
     let effect = *lock_unpoisoned(&slot.effect);
     effect.map(|(shape, size, amount, opacity)| blur_halo(frame, shape, size, amount, opacity))
 }
 
-fn store_frame(slot: &CameraSlot, wake: &async_channel::Sender<()>, frame: BgraFrame, halo: Option<BgraFrame>) {
+fn store_frame(slot: &CameraSlot, wake: &async_channel::Sender<()>, frame: DisplayFrame, halo: Option<BgraFrame>) {
     if let Some(halo) = halo {
         *lock_unpoisoned(&slot.halo) = Some(halo);
     }
@@ -255,8 +256,10 @@ fn run_demo_loop(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::Sen
     let mut tick: u32 = 0;
     while !stop.load(Ordering::Relaxed) {
         let view = lock_unpoisoned(&slot.view).unwrap_or_default();
-        let frame = generate_demo_pattern(view.width.max(1), view.height.max(1), tick);
-        publish_frame(slot, wake, frame);
+        let pattern = generate_demo_pattern(640, 360, tick);
+        let frame = frame_for_display(&pattern, view);
+        let halo = halo_for(slot, &frame.image);
+        store_frame(slot, wake, frame, halo);
         tick = tick.wrapping_add(1);
         std::thread::sleep(Duration::from_millis(33));
     }
@@ -403,8 +406,8 @@ fn decode_and_show(
     let res = frame.resolution();
     let shown = decode_to_bgra(frame.source_frame_format(), frame.buffer(), res.width(), res.height()).map(|decoded| {
         let view = lock_unpoisoned(&slot.view).unwrap_or_default();
-        let framed = cover_resample(&decoded, view);
-        let halo = halo_for(slot, &framed);
+        let framed = frame_for_display(&decoded, view);
+        let halo = halo_for(slot, &framed.image);
         (framed, halo)
     });
     let mut state = lock_unpoisoned(&handoff.state);
@@ -811,6 +814,10 @@ fn yuv_to_bgra(y: u8, u: u8, v: u8) -> [u8; 4] {
     [b, g, r, 255]
 }
 
+fn frame_for_display(source: &BgraFrame, view: OutputView) -> DisplayFrame {
+    DisplayFrame { source: (source.width, source.height), image: cover_resample(source, view) }
+}
+
 /// Cuts out the part of the frame the framing shows (cover crop at the framing origin, then zoom
 /// around it), resamples it to `view.width × view.height`, and mirrors the cut-out as a whole, so
 /// a mirrored, off-centre framing still fills the bubble (known gap KG-10 of 0.9.0).
@@ -1112,7 +1119,7 @@ mod tests {
         handoff.close();
         decode_newest_frames(&handoff, &slot, &wake);
         let shown = lock_unpoisoned(&slot.frame).clone().expect("a frame was shown");
-        assert!(shown.bytes.as_chunks::<4>().0.iter().all(|px| *px == [200, 200, 200, 255]));
+        assert!(shown.image.bytes.as_chunks::<4>().0.iter().all(|px| *px == [200, 200, 200, 255]));
         assert_eq!(woken.len(), 1, "only the newest frame is decoded and shown");
     }
 

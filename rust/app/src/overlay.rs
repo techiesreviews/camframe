@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use camframe_core::framing::{FramingDrag, FramingView};
 use camframe_core::geometry::{self, Corner, Rect};
 use camframe_core::interaction::{Interaction, Target, target_at, toolbar_box};
 use camframe_core::settings::{OVERLAY_CHROME, Point, Settings, Shape, dimensions_for, overlay_dimensions_for};
@@ -220,7 +221,8 @@ pub struct BubbleOverlay {
     overlay_scrollbars: bool,
     settings_scroll_until: u64,
     settings_scroll_drag: Option<f32>,
-    framing_drag: Option<((f64, f64), camframe_core::settings::CameraPosition)>,
+    frame_sizes: Option<((u32, u32), (u32, u32))>,
+    framing_drag: Option<FramingDrag>,
     color_input: gpui::Entity<crate::text_field::TextField>,
     color_error: bool,
     slider_drag: Option<(&'static str, u32, u32)>,
@@ -452,6 +454,7 @@ impl BubbleOverlay {
             overlay_scrollbars: platform::uses_overlay_scrollbars(),
             settings_scroll_until: 0,
             settings_scroll_drag: None,
+            frame_sizes: None,
             framing_drag: None,
             color_input,
             color_error: false,
@@ -525,9 +528,10 @@ impl BubbleOverlay {
                 let _ = window.drop_image(previous);
             }
         }
-        if let Some(bgra) = lock_unpoisoned(&self.slot.frame).take()
+        if let Some(crate::camera::DisplayFrame { source, image: bgra }) = lock_unpoisoned(&self.slot.frame).take()
             && let Some(buffer) = image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.bytes)
         {
+            self.frame_sizes = Some((source, (bgra.width, bgra.height)));
             let frames = SmallVec::from_elem(image::Frame::new(buffer), 1);
             let next = Arc::new(RenderImage::new(frames));
             if let Some(previous) = self.frame.replace(next) {
@@ -986,6 +990,7 @@ impl BubbleOverlay {
                         return;
                     }
                     cx.stop_propagation();
+                    this.framing_drag = None;
                     if event.click_count == 2 {
                         let (position, zoom) = camframe_core::framing::centered_framing();
                         this.patch_settings(
@@ -994,10 +999,13 @@ impl BubbleOverlay {
                             cx,
                         );
                     } else {
-                        this.framing_drag = Some((
-                            (f64::from(event.position.x), f64::from(event.position.y)),
-                            this.settings.camera_position,
-                        ));
+                        this.framing_drag = this.framing_view(window).map(|view| {
+                            FramingDrag::new(
+                                (f64::from(event.position.x), f64::from(event.position.y)),
+                                this.settings.camera_position,
+                                view,
+                            )
+                        });
                     }
                 }),
             )
@@ -1006,13 +1014,12 @@ impl BubbleOverlay {
                     this.framing_drag = None;
                     return;
                 }
-                let Some((start, position)) = this.framing_drag else { return };
-                let next = camframe_core::framing::camera_position_after_drag(
-                    position,
-                    (f64::from(event.position.x) - start.0, f64::from(event.position.y) - start.1),
-                    this.framing_surface(window),
-                    this.settings.mirror,
-                    this.settings.camera_zoom,
+                let Some(view) = this.framing_view(window) else { return };
+                let Some(drag) = &mut this.framing_drag else { return };
+                let next = drag.update(
+                    (f64::from(event.position.x), f64::from(event.position.y)),
+                    this.settings.camera_position,
+                    view,
                 );
                 this.patch_settings(serde_json::json!({"cameraPosition":next}), window, cx);
             }))

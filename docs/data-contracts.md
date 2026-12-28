@@ -24,7 +24,7 @@ The executable form of this section is `test/fixtures/preferences/`: `sanitize.j
 | `borderColor` | `"#ffffff"` | Six-digit hex with leading `#` | Yes | Yes |
 | `mirror` | `true` | Boolean | Yes | Yes |
 | `cameraZoom` | `100` | Integer 100?250 | Yes | Yes |
-| `cameraPosition` | `{x:50,y:50}` | Each finite coordinate rounded to 0.1 and clamped 0?100 | Yes | Yes |
+| `cameraPosition` | `{x:50,y:50}` | Each coordinate stays between 0 and 100. Electron rounds to one decimal place. Rust keeps five so a large zoomed picture can move by one pixel. | Yes | Yes |
 | `alwaysOnTop` | `true` | Boolean; forced `true` at every startup | Yes | No |
 | `overlayVisible` | `true` | Boolean; forced `true` at every startup | Yes | No |
 | `sceneView` | `"grid"` | `grid` or `list`: how the Scenes tab shows Scenes (ADR 0037) | Yes | No |
