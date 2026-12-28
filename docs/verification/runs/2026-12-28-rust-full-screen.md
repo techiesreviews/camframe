@@ -18,11 +18,10 @@ An identical older Rust file still resets once. The original 0.9.0 file stays un
 
 ## Window level
 
-The first run left the window level off at entry and loaded the switch as on after restart.
+The first run left the window level off at entry.
 Both `full_level_*` tests now pass. They check the requested native level, including hide
 and show, a switch change, a link exit, reduced motion and the guide. The restart test reads
-the saved preferences while Full screen is still active. Rust remembers the Compact switch
-where 0.9.0 always started on top.
+the saved preferences while Full screen is still active. As in 0.9.0, every start is on top.
 
 ## Scene cameras
 
