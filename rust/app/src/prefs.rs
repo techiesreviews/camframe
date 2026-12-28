@@ -28,10 +28,12 @@ impl Prefs {
             return (Prefs { store: None }, preferences_from_document(None));
         };
         let store = PreferencesStore::in_folder(&root);
-        if let Err(error) = store.adopt_from(&electron_preferences(&root)) {
+        let electron = electron_preferences(&root);
+        if let Err(error) = store.adopt_from(&electron) {
             eprintln!("CamFrame: could not copy the CamFrame 0.9.0 Preferences: {error}");
-            // Leave the destination missing so the next start can retry the copy.
-            return (Prefs { store: None }, preferences_from_document(None));
+            // Use them for this run and write nothing, so the next start can try the copy again.
+            let text = std::fs::read_to_string(electron).ok();
+            return (Prefs { store: None }, preferences_from_document(text.as_deref()));
         }
         let text = store.read();
         eprintln!("CamFrame: Preferences load: {:?}", store.load_outcome());
@@ -153,6 +155,28 @@ mod tests {
     #[test]
     fn imported_preferences_keep_the_camera_border() {
         border_reset_case("import", ELECTRON_FOLDER);
+    }
+
+    #[test]
+    fn a_failed_first_copy_shows_the_old_settings_and_is_tried_again() {
+        let root = std::env::temp_dir().join(format!("camframe-copy-blocked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let electron = electron_preferences(&root);
+        std::fs::create_dir_all(electron.parent().unwrap()).unwrap();
+        std::fs::write(&electron, r##"{"schemaVersion":15,"size":320,"borderWidth":6,"borderColor":"#ff8800"}"##)
+            .unwrap();
+        // A plain file where the app's own folder should be stops the copy.
+        std::fs::write(root.join(APP_FOLDER), "").unwrap();
+        let (prefs, settings) = Prefs::open(Some(root.clone()));
+        assert_eq!((settings.size, settings.border_width), (320, 6));
+        prefs.save(&settings);
+        assert!(root.join(APP_FOLDER).is_file(), "nothing is written over it");
+        std::fs::remove_file(root.join(APP_FOLDER)).unwrap();
+        let (_, settings) = Prefs::open(Some(root.clone()));
+        assert_eq!((settings.size, settings.border_width, settings.border_color.as_str()), (320, 6, "#ff8800"));
+        let copy = std::fs::read_to_string(root.join(APP_FOLDER).join(PREFERENCES_FILE)).unwrap();
+        assert!(copy.contains("rustFrameDefaultsVersion"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

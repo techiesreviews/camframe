@@ -13,7 +13,7 @@ CamFrame is now the [Rust app](rust/README.md). The Electron app is retired. Its
 
 1. Quit 0.9.0 from the tray or menu bar. Install the new app beside it. Only one app can use the Prompter link and the same shortcuts at a time.
 2. Start CamFrame Rust. If it has no settings file yet, it copies the old app's valid `preferences.json` once, including Scenes, framing, position and Prompter settings. It leaves the original alone and skips the old backup. If you already tried Rust, it keeps your Rust settings. Later changes stay separate.
-3. Check your camera, Scenes and shortcuts. The camera may need selecting again if its name changed or two devices share a name. The copy keeps your frame width and colour. New installs start at 0 px with white selected. Only earlier Rust files without the frame marker reset once. Saved Scene frames stay intact. The camera starts visible and on top.
+3. Check your camera, Scenes and shortcuts. The camera may need selecting again if its name changed or two devices share a name. The copy keeps your camera border. New installs start without one. Settings from an earlier Rust test build reset the border once. Saved Scene frames stay intact. The camera starts visible and on top.
 4. Once everything works, uninstall 0.9.0. If it still opens with Windows, disable its old entry in Startup apps. CamFrame Rust leaves that entry alone.
 
 ## Features

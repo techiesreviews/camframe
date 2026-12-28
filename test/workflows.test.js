@@ -71,12 +71,12 @@ test('a test build has the time in its file names and a release keeps its own na
   const dir = mkdtempSync(join(tmpdir(), 'names-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   mkdirSync(join(dir, 'dist'))
-  for (const name of ['CamFrame-Rust-Portable-1.0.0-Windows-x64.exe', 'README.txt']) writeFileSync(join(dir, 'dist', name), '')
+  for (const name of ['CamFrame-Rust-Portable-1.0.0-Windows-x64.exe', 'CamFrame-Rust-Setup-1.0.0-Windows-x64.exe', 'README.txt']) writeFileSync(join(dir, 'dist', name), '')
   const result = spawnSync('bash', ['-e', '-c', steps[0]], { cwd: dir, encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
-  const [readme, app] = readdirSync(join(dir, 'dist')).toSorted()
-  assert.equal(readme, 'README.txt')
-  assert.match(app, /^Test-\d{4}-\d\d-\d\d-\d{4}-CamFrame-Rust-Portable-1\.0\.0-Windows-x64\.exe$/)
+  const names = readdirSync(join(dir, 'dist')).map((name) => name.replace(/^Test-\d{4}-\d\d-\d\d-\d{4}-/, 'Test-TIME-'))
+  assert.deepEqual(names.toSorted(), ['README.txt', 'Test-TIME-CamFrame-Rust-Portable-1.0.0-Windows-x64.exe', 'Test-TIME-CamFrame-Rust-Setup-1.0.0-Windows-x64.exe'])
+  assert.doesNotMatch(workflow('rust-windows.yml'), /dist\/camframe-rust\.exe/, 'the same program is not uploaded twice under an old name')
 })
 
 test('the download list shows only available Rust downloads and says when one is missing', { skip: process.platform === 'win32' }, (t) => {

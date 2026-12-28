@@ -80,7 +80,7 @@ jobs:
           pattern: camframe-rust-macos-*
           path: builds
 
-      # Only the six downloads Lex and viewers install; the test builds also hold a bare exe, a
+      # Only the six downloads Lex and viewers install; the test builds also hold a
       # README and the licence, which are already inside each installer.
       - name: Pick the installers and write their checksums
         run: |

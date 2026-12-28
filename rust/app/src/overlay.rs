@@ -779,6 +779,7 @@ impl BubbleOverlay {
             .unwrap_or_else(|| self.guide_base_bounds(window));
         self.change_mode(false, window, cx);
         self.presentation.compact = None;
+        self.presentation.before_fullscreen = None;
         self.presentation.transition = None;
         let mut base = geometry::compact_base_bounds(shape, self.settings.size, None, Some(current), primary, true);
         if !areas.is_empty() {

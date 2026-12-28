@@ -10,8 +10,8 @@ and stays as the comparison for our checks ([ADR 0053](../docs/adr/0053-retire-e
 - **Runs beside CamFrame 0.9.0.** It keeps its own Preferences in a "CamFrame Rust" folder next to
   0.9.0's "CamFrame" folder (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS). On
   its first start with no Rust file it copies a valid 0.9.0 Preferences file once. It leaves the original and its backup alone.
-  The copy keeps the live frame width and colour. New installs start at 0 px with white selected.
-  Only earlier Rust files without the frame marker reset the live frame once (ADR 0043).
+  The copy keeps the camera border. New installs start without one. Settings from an earlier Rust test
+  build reset the border once (ADR 0043, ADR 0054).
 - **Unsigned downloads, released beside 0.9.0.** Each version is a GitHub release named
   `rust-v<version>` (ADR 0046); nothing updates itself. The macOS app carries only the ad-hoc signature Apple Silicon needs to start a program.
 

@@ -296,6 +296,9 @@ func checks() -> Int32 {
     // or until the check gave up (gaveUpMs), per round.
     var fullScreenTimes: [String: Int] = [:]
 
+    // NSPopUpMenuWindowLevel, above other windows and the menu bar.
+    if bubble.layer != 101 { failures.append("the window starts at level \(bubble.layer), expected 101") }
+
     // 1. Circle at rest. (58, 94) is inside the camera's bounding box but outside the circle.
     guard let circle = capture(around: bubble.bounds, name: "circle") else {
         log("screencapture failed (screen recording permission?)")
@@ -514,6 +517,7 @@ func checks() -> Int32 {
         if abs(bubble.bounds.width - display.width) > 2 || abs(bubble.bounds.height - display.height) > 2 {
             failures.append("Full screen toolbar did not fill the display: \(bubble.bounds)")
         }
+        if bubble.layer != 101 { failures.append("Full screen is at level \(bubble.layer), expected 101") }
         // On a busy CI Mac the window can fill the display while its last Compact frame is still
         // on screen (a scaled bubble over the backdrop). Keep capturing, 250 ms apart, until the
         // corners show the camera or 2.5 s have passed since the first capture; then judge the
