@@ -97,3 +97,11 @@ cover these moves with invented devices. See [ADR 0051](adr/0051-wait-for-the-sa
 A new install starts at 0 px with white selected. A first copy from 0.9.0 keeps the live
 frame and writes its marker in the same step. An unmarked Rust file resets once. A marked
 file keeps the frame. The store and Preferences tests cover each starting point.
+
+## Rust window level
+
+Compact follows Always on top. Entry, Full screen and exit keep the window on top.
+After both animations finish, Compact uses the latest switch value. Reduced motion
+applies it immediately. Showing the camera reapplies the current level. Only the
+Compact preference, size and place survive restart. The two `full_level_*` tests
+cover the window commands and a restart during Full screen.

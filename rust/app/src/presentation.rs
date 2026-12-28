@@ -4,6 +4,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Presentation {
     pub fullscreen: bool,
+    pub applied_on_top: Option<bool>,
     pub compact: Option<Rect>,
     // A placed Scene changes the return target, but a later unplaced Scene still uses this origin.
     pub before_fullscreen: Option<Point>,
@@ -93,6 +94,28 @@ fn surface_easing(progress: f64) -> f64 {
 }
 
 impl BubbleOverlay {
+    pub(super) fn sync_window_level(&mut self, window: &Window) {
+        let p = &mut self.presentation;
+        let exiting = p.surface_transition.is_some() || (p.before_fullscreen.is_some() && p.transition.is_some());
+        let on_top = p.fullscreen || exiting || self.settings.always_on_top;
+        if p.applied_on_top != Some(on_top) {
+            platform::set_always_on_top(window, on_top);
+            p.applied_on_top = Some(on_top);
+        }
+        if !p.fullscreen && !exiting {
+            p.before_fullscreen = None;
+        }
+    }
+
+    pub(super) fn change_mode(&mut self, fullscreen: bool, window: &Window, cx: &App) {
+        self.presentation.change_mode(fullscreen, cx.reduce_motion(), Instant::now());
+        if cx.reduce_motion() {
+            self.presentation.transition = None;
+        }
+        self.presentation.applied_on_top = None;
+        self.sync_window_level(window);
+    }
+
     pub(super) fn tick_presentation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((_, start)) = self.presentation.surface_transition {
             if start.elapsed().as_millis() >= u128::from(geometry::OVERLAY_BOUNDS_TRANSITION_MS) {
@@ -111,10 +134,11 @@ impl BubbleOverlay {
             }
             cx.notify();
         }
+        self.sync_window_level(window);
         let (areas, primary) = work_areas(cx);
         if areas != self.presentation.areas && self.presentation.transition.is_none() {
             self.presentation.areas = areas.clone();
-            if !self.presentation.fullscreen && self.presentation.transition.is_none() {
+            if !self.presentation.fullscreen {
                 let current = self.guide_base_bounds(window);
                 let healed = geometry::restore_compact(current, &areas, primary, self.settings.prompter_margin);
                 if healed != current {
@@ -123,7 +147,7 @@ impl BubbleOverlay {
                     self.settings.position = Some(healed.origin());
                     self.save_now();
                 }
-            } else if self.presentation.fullscreen && self.presentation.transition.is_none() {
+            } else {
                 let target = window.display(cx).map(|display| rect_of(display.bounds())).unwrap_or(primary);
                 platform::set_bounds(window, target, cx);
                 self.sync_capture_view(window, cx);
@@ -170,7 +194,11 @@ impl BubbleOverlay {
                 self.settings.prompter_margin,
             )
         };
-        self.presentation.change_mode(fullscreen, cx.reduce_motion(), Instant::now());
+        if !self.pinned_position {
+            self.settings.position = Some(self.presentation.compact.unwrap_or(target).origin());
+            self.save_now();
+        }
+        self.change_mode(fullscreen, window, cx);
         // The hover toolbar can disappear after activation. Keep Escape routed to the root.
         self.focus.focus(window, cx);
         if fullscreen {

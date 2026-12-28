@@ -17,7 +17,7 @@ and stays as the comparison for our checks ([ADR 0053](../docs/adr/0053-retire-e
 
 ## What works now
 
-- The camera in a see-through, always-on-top bubble, in the same four shapes, sizes, border and
+- The camera in a see-through bubble, in the same four shapes, sizes, border and
   window layout as 0.9.0 (84 px of room above the camera for the toolbar, 18 px on the other
   sides). Drag the camera to move it; the place is saved.
 - Hover the bubble: the toolbar and four corner handles appear. The six buttons are Quit, Full
@@ -190,6 +190,12 @@ checks reject blank selected tabs and missing toolbar icons. Synthetic video sou
 this is not proof of physical-camera quality or exact pixel equality across rendering engines.
 
 Downloads include `LICENSE.txt`. The Mac application also includes it in `Contents/Resources`.
+
+### Always on top
+
+Full screen stays above other windows through the exit animation. Changing Always on top
+sets the level for Compact. Restarting opens the camera in Compact with that choice, size
+and place. If the display is gone, the camera returns to the primary display.
 
 ### Scenes in Full screen
 

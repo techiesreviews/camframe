@@ -80,7 +80,6 @@ pub fn configure_transparent_overlay(window: &Window, _position: Option<(i32, i3
         let _: () = msg_send![ns_window, setOpaque: Bool::NO];
         let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
         let _: () = msg_send![ns_window, setBackgroundColor: clear];
-        let _: () = msg_send![ns_window, setLevel: NS_POP_UP_WINDOW_LEVEL];
         let _: () = msg_send![
             ns_window,
             setCollectionBehavior: NS_WINDOW_COLLECTION_BEHAVIOR_ALL_SPACES
