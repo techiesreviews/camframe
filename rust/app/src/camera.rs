@@ -197,6 +197,12 @@ impl CameraWorker {
             .ok();
         Self { stop, handle, scan }
     }
+
+    /// Setting it ends the worker's threads.
+    #[cfg(test)]
+    pub fn stop_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stop)
+    }
 }
 
 impl Drop for CameraWorker {
