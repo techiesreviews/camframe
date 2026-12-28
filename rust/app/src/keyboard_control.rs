@@ -324,6 +324,52 @@ mod tests {
         (view, cx)
     }
 
+    #[gpui::test]
+    fn full_level_follows_mode_until_exit_finishes(cx: &mut TestAppContext) {
+        use serde_json::json;
+        let (view, cx) = overlay("level", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.patch_settings(json!({"alwaysOnTop":false}), window, cx);
+            assert_eq!(this.presentation.applied_on_top, Some(false));
+            this.set_fullscreen(true, window, cx);
+            assert_eq!(this.presentation.applied_on_top, Some(true));
+            this.set_overlay_visible(false, window, cx);
+            this.set_overlay_visible(true, window, cx);
+            this.patch_settings(json!({"alwaysOnTop":true}), window, cx);
+            this.patch_settings(json!({"alwaysOnTop":false}), window, cx);
+            assert_eq!(this.presentation.applied_on_top, Some(true));
+            assert!(!this.settings.always_on_top);
+            this.run_link_command("cue", &json!({"size":200}), window, cx);
+            assert_eq!(this.presentation.applied_on_top, Some(true));
+            let past = Instant::now() - std::time::Duration::from_secs(1);
+            this.presentation.surface_transition.as_mut().unwrap().1 = past;
+            this.presentation.transition.as_mut().unwrap().2 = past;
+            this.tick_presentation(window, cx);
+            assert_eq!(this.presentation.applied_on_top, Some(false));
+            cx.set_reduce_motion(true);
+            this.set_fullscreen(true, window, cx);
+            assert_eq!(this.presentation.applied_on_top, Some(true));
+            this.show_guide(window, cx);
+            assert_eq!(this.presentation.applied_on_top, Some(false));
+        });
+    }
+
+    #[gpui::test]
+    fn full_level_restart_keeps_the_compact_choice(cx: &mut TestAppContext) {
+        let (view, cx) = overlay("restart", cx);
+        view.update_in(cx, |this, window, cx| {
+            this.set_fullscreen(true, window, cx);
+            let compact = this.presentation.compact.unwrap();
+            this.patch_settings(serde_json::json!({"alwaysOnTop":false}), window, cx);
+            let dir = std::env::temp_dir().join(format!("camframe-keys-{}-restart", std::process::id()));
+            let (_, saved) = Prefs::open(Some(dir));
+            assert!(!saved.always_on_top);
+            assert_eq!(saved.position, Some(compact.origin()));
+            assert_eq!(saved.size, this.size());
+            assert!(saved.overlay_visible);
+        });
+    }
+
     fn full_scene_case(cx: &mut TestAppContext, name: &str, cue: Option<serde_json::Value>) {
         use camframe_core::{
             geometry,

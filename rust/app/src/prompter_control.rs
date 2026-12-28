@@ -173,7 +173,7 @@ impl BubbleOverlay {
         let moved = plan.size != self.size() || plan.position != current.origin();
         let keep = bare && !moved;
         let left_full_screen = self.presentation.fullscreen;
-        self.presentation.change_mode(false, cx.reduce_motion(), Instant::now());
+        self.change_mode(false, window, cx);
         self.presentation.compact = None;
         self.settings.size = plan.size;
         self.settings.position = Some(plan.position);

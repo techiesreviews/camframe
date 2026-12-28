@@ -419,7 +419,7 @@ impl BubbleOverlay {
         })
         .detach();
 
-        Self {
+        let mut overlay = Self {
             settings,
             prefs,
             interaction: Interaction::default(),
@@ -489,7 +489,9 @@ impl BubbleOverlay {
             focus_handles: Default::default(),
             settings_invoker: None,
             revealed_focus: Default::default(),
-        }
+        };
+        overlay.sync_window_level(window);
+        overlay
     }
 
     fn current_bounds(&self, window: &Window) -> Rect {
@@ -595,6 +597,7 @@ impl BubbleOverlay {
                 platform::set_bounds(window, target, cx);
                 self.sync_capture_view(window, cx);
             }
+            self.sync_window_level(window);
             if contrast != self.high_contrast {
                 self.high_contrast = contrast;
                 self.color_input.update(cx, |input, cx| {
@@ -774,7 +777,7 @@ impl BubbleOverlay {
             .compact
             .or(self.presentation.transition.map(|(_, to, _)| to))
             .unwrap_or_else(|| self.guide_base_bounds(window));
-        self.presentation.change_mode(false, cx.reduce_motion(), Instant::now());
+        self.change_mode(false, window, cx);
         self.presentation.compact = None;
         self.presentation.transition = None;
         let mut base = geometry::compact_base_bounds(shape, self.settings.size, None, Some(current), primary, true);
@@ -810,6 +813,8 @@ impl BubbleOverlay {
             return;
         }
         platform::set_visible(window, visible);
+        self.presentation.applied_on_top = None;
+        self.sync_window_level(window);
         self.settings.overlay_visible = visible;
         // A hidden window has no live region, so hiding cannot be said.
         if visible {

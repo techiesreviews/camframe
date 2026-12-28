@@ -97,10 +97,12 @@ impl BubbleOverlay {
             self.camera_notice.clear();
         }
         if previous.always_on_top != self.settings.always_on_top {
-            platform::set_always_on_top(window, self.settings.always_on_top);
+            self.sync_window_level(window);
+            self.save_now();
+        } else {
+            self.save_at = Some(self.now_ms() + POSITION_SAVE_DELAY_MS);
         }
         self.sync_capture_view(window, cx);
-        self.save_at = Some(self.now_ms() + POSITION_SAVE_DELAY_MS);
         cx.notify();
     }
     pub(super) fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
