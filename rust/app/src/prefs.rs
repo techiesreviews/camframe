@@ -16,14 +16,18 @@ struct RustPreferences<'a> {
     frame_defaults_version: u8,
 }
 
-const NO_FOLDER: &str = "Your changes are not being saved. App data is unavailable. Restart CamFrame.";
-const COPY: &str = "Your changes are not being saved. Settings from 0.9.0 could not be copied. Check folder access and restart CamFrame.";
+const NO_FOLDER: &str = "Changes are not being saved. CamFrame cannot find its settings folder. Restart CamFrame.";
+const COPY: &str = "Changes are not being saved. Your earlier CamFrame settings could not be copied. Check folder access, then restart CamFrame.";
 const READ: &str =
-    "Your changes are not being saved. Settings could not be read. Check file access and restart CamFrame.";
-const WRITE: &str = "Your changes are not being saved. CamFrame could not write the file. Check free space and file access, then try again.";
+    "Changes are not being saved. The settings file could not be read. Check file access, then restart CamFrame.";
+const WRITE: &str = "Changes are not being saved. Check free space and file access. CamFrame keeps trying.";
+
+/// How long after a failed write the next try follows.
+pub const SAVE_RETRY_MS: u64 = 10_000;
 
 pub struct Prefs {
-    warning: &'static str,
+    /// Why changes are not being saved now.
+    warning: Option<&'static str>,
     store: Option<PreferencesStore>,
 }
 
@@ -34,7 +38,7 @@ impl Prefs {
         let root = root.or_else(|| config_root(|name| std::env::var(name).ok()));
         let Some(root) = root else {
             eprintln!("CamFrame: no app-data folder; Preferences will not be saved");
-            return (Prefs { store: None, warning: NO_FOLDER }, preferences_from_document(None));
+            return (Prefs { store: None, warning: Some(NO_FOLDER) }, preferences_from_document(None));
         };
         let store = PreferencesStore::in_folder(&root);
         let electron = electron_preferences(&root);
@@ -42,7 +46,7 @@ impl Prefs {
             eprintln!("CamFrame: could not copy the CamFrame 0.9.0 Preferences: {error}");
             // Use them for this run and write nothing, so the next start can try the copy again.
             let text = std::fs::read_to_string(electron).ok();
-            return (Prefs { store: None, warning: COPY }, preferences_from_document(text.as_deref()));
+            return (Prefs { store: None, warning: Some(COPY) }, preferences_from_document(text.as_deref()));
         }
         let text = store.read();
         eprintln!("CamFrame: Preferences load: {:?}", store.load_outcome());
@@ -50,7 +54,7 @@ impl Prefs {
         let document = text.as_deref().and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
         let frame_version = document.as_ref().and_then(|value| value["rustFrameDefaultsVersion"].as_u64());
         let unreadable = matches!(store.load_outcome().map(|load| load.primary), Some(DocumentStatus::Unreadable(_)));
-        let mut prefs = Prefs { store: Some(store), warning: if unreadable { READ } else { "" } };
+        let mut prefs = Prefs { store: Some(store), warning: unreadable.then_some(READ) };
         // Earlier, unreleased test builds inherited the old app's frame. Reset it once;
         // subsequent saves record the migration so a newly chosen frame survives restarts.
         if frame_version.unwrap_or(0) < u64::from(FRAME_DEFAULTS_VERSION) {
@@ -61,12 +65,17 @@ impl Prefs {
         (prefs, settings)
     }
 
-    pub fn warning(&self) -> &'static str {
+    pub fn warning(&self) -> Option<&'static str> {
         self.warning
     }
 
+    /// A failed write may work later. The other reasons stay until a restart.
+    pub fn can_retry(&self) -> bool {
+        self.warning == Some(WRITE)
+    }
+
     pub fn save(&mut self, settings: &Settings) -> Result<(), &'static str> {
-        let Some(store) = &self.store else { return Err(self.warning) };
+        let Some(store) = &self.store else { return Err(self.warning.unwrap_or(NO_FOLDER)) };
         if matches!(store.load_outcome().map(|load| load.primary), Some(DocumentStatus::Unreadable(_))) {
             return Err(READ);
         }
@@ -79,7 +88,7 @@ impl Prefs {
                     eprintln!("CamFrame: could not save Preferences to {}: {error}", store.path().display());
                     WRITE
                 });
-        self.warning = result.err().unwrap_or_default();
+        self.warning = result.err();
         result
     }
 }
@@ -150,12 +159,12 @@ mod tests {
         let mut voice = camframe_core::announcer::Announcer::default();
         for first in [true, false] {
             assert_eq!(prefs.save(&settings), Err(WRITE));
-            assert_eq!(prefs.warning(), WRITE);
-            assert_eq!(voice.watch("preferences", prefs.warning()), first);
+            assert_eq!(prefs.warning(), Some(WRITE));
+            assert_eq!(voice.watch("preferences", prefs.warning().unwrap()), first);
         }
         std::fs::remove_dir(&file).unwrap();
         prefs.save(&settings).unwrap();
-        assert_eq!(prefs.warning(), "");
+        assert_eq!(prefs.warning(), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -204,7 +213,8 @@ mod tests {
         std::fs::write(root.join(APP_FOLDER), "").unwrap();
         let (mut prefs, settings) = Prefs::open(Some(root.clone()));
         assert_eq!((settings.size, settings.border_width), (320, 6));
-        assert_eq!(prefs.warning(), COPY);
+        assert_eq!(prefs.warning(), Some(COPY));
+        assert!(!prefs.can_retry());
         assert_eq!(prefs.save(&settings), Err(COPY));
         assert!(root.join(APP_FOLDER).is_file(), "nothing is written over it");
         assert_eq!(std::fs::read_to_string(&electron).unwrap(), old, "0.9.0 is read-only");

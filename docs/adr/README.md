@@ -55,6 +55,7 @@ ADRs explain what CamFrame has committed to. They are not experiment diaries. Pu
 - [`0052-open-the-guide-only-from-help.md`](0052-open-the-guide-only-from-help.md)
 - [`0053-retire-electron.md`](0053-retire-electron.md)
 - [`0054-keep-the-frame-of-people-who-come-from-0-9-0.md`](0054-keep-the-frame-of-people-who-come-from-0-9-0.md)
+- [`0055-say-when-preferences-are-not-saved.md`](0055-say-when-preferences-are-not-saved.md)
 - [`0013-establish-overlay-accessibility-contract.md`](0013-establish-overlay-accessibility-contract.md)
 - [`0014-add-scoped-custom-frame-effects.md`](0014-add-scoped-custom-frame-effects.md)
 - [`0015-sign-releases-before-enabling-updates.md`](0015-sign-releases-before-enabling-updates.md)

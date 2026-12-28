@@ -4,7 +4,8 @@
 
 Accepted — 2026-11-15 (Orbit TOOLS-295, pick 0a of the 2026-11-15 architecture review, bug B4).
 
-Superseded in part by ADR 0044 (unreadable Preferences and session save protection, 2026-11-23).
+Superseded in part by ADR 0044 (unreadable Preferences and session save protection, 2026-11-23) and,
+for the Rust app, by ADR 0055 (a blocked rename needs a fresh copy, 2026-12-29).
 
 ## Context
 

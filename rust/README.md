@@ -20,6 +20,7 @@ and stays as the comparison for our checks ([ADR 0053](../docs/adr/0053-retire-e
 - The camera in a see-through bubble, in the same four shapes, sizes, border and
   window layout as 0.9.0 (84 px of room above the camera for the toolbar, 18 px on the other
   sides). Drag the camera to move it; the place is saved.
+  When changes cannot be saved, every Settings tab says why until a save works.
 - Hover the bubble: the toolbar and four corner handles appear. The six buttons are Quit, Full
   screen, Shape, Camera framing, Prompter link and Settings. Shape steps through Circle, Rounded
   square, Portrait and Landscape, keeping the centre. Drag a corner handle to resize.
