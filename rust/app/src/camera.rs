@@ -585,6 +585,11 @@ fn supervise_camera(
     let mut failures = FailureCount::default();
     while !stop.load(Ordering::Relaxed) {
         let wanted = lock_unpoisoned(&slot.request).clone();
+        // Resolve a Scene and decide whether to reuse the stream against the same scan.
+        let scan = lock_unpoisoned(&slot.inventory).take();
+        if let Some(Ok(list)) = &scan {
+            identities = list.iter().map(identity).collect();
+        }
         if wanted.device != pending.device || wanted.choice != pending.choice {
             let mut next = wanted.selection();
             if wanted.choice != pending.choice && !wanted.device.is_empty() {
@@ -619,12 +624,11 @@ fn supervise_camera(
             quality_at = Some(Instant::now() + Duration::from_millis(200));
         }
         pending = wanted;
-        if let Some(scan) = lock_unpoisoned(&slot.inventory).take() {
+        if let Some(scan) = scan {
             match scan {
                 Ok(list) => {
                     seen_inventory = true;
                     devices = list;
-                    identities = devices.iter().map(identity).collect();
                     if driver.is_some() && !identities.iter().any(|info| info.id == active.id) {
                         driver = None;
                         handoff.start_new_session();
@@ -1057,6 +1061,48 @@ mod tests {
                 result.unwrap();
             });
         }
+    }
+
+    #[test]
+    fn missing_scene_camera_uses_the_newest_default_and_scene_quality() {
+        let slot = CameraSlot::default();
+        let stop = AtomicBool::new(false);
+        let (wake, _) = async_channel::unbounded();
+        let handoff = FrameHandoff::default();
+        let b = nokhwa::utils::CameraInfo::new("Other", "", "b", CameraIndex::Index(1));
+        *lock_unpoisoned(&slot.inventory) = Some(Ok(vec![b.clone()]));
+        *lock_unpoisoned(&slot.request) =
+            CaptureRequest { choice: 1, device: "b".into(), resolution: Resolution::R720, ..Default::default() };
+        let (opened, seen) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                supervise_camera(&stop, &slot, &wake, &handoff, |_, device, resolution| {
+                    let (events, rx) = mpsc::channel();
+                    let (quality, _) = mpsc::channel();
+                    // Queue both updates before the supervisor handles the first Opened event.
+                    if device.id == "b" {
+                        let new = nokhwa::utils::CameraInfo::new("Desk", "", "new", CameraIndex::Index(0));
+                        *lock_unpoisoned(&slot.inventory) = Some(Ok(vec![new, b.clone()]));
+                        *lock_unpoisoned(&slot.request) = CaptureRequest {
+                            choice: 1,
+                            device: "missing".into(),
+                            resolution: Resolution::R480,
+                            ..Default::default()
+                        };
+                    }
+                    events.send(DriverEvent::Opened).unwrap();
+                    opened.send((device.id.clone(), resolution, events)).unwrap();
+                    Ok(Driver { events: rx, quality })
+                })
+            });
+            let first = seen.recv_timeout(Duration::from_secs(2));
+            let next = seen.recv_timeout(Duration::from_secs(2));
+            stop.store(true, Ordering::Relaxed);
+            worker.join().unwrap();
+            assert_eq!(first.unwrap().0, "b");
+            let (id, quality, _) = next.expect("the Scene should open the new default");
+            assert_eq!((id.as_str(), quality), ("new", Resolution::R480));
+        });
     }
 
     #[test]
