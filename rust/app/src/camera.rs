@@ -596,8 +596,14 @@ fn supervise_camera(
             }
             // A Scene can name the old path of a camera that returned under a new one.
             let reusable = driver.is_some()
-                && (wanted.device == active.id
-                    || matches!(next.choose(&identities), DeviceChoice::Open(i) if identities[i].id==active.id));
+                && match next.choose(&identities) {
+                    DeviceChoice::Open(i) => identities[i].id == active.id,
+                    DeviceChoice::UseDefault => {
+                        next = Selection::default();
+                        identities.first().is_some_and(|device| device.id == active.id)
+                    }
+                    DeviceChoice::Wait => false,
+                };
             if reusable {
                 next.attempted(&active, selection.opened);
             } else {
@@ -1017,6 +1023,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scan_errors_retry_but_permission_refusal_waits_for_a_menu_choice() {
+        for error in ["scan failed", CAMERA_BLOCKED_MESSAGE] {
+            let slot = CameraSlot::default();
+            let stop = AtomicBool::new(false);
+            let handoff = FrameHandoff::default();
+            let (wake, _) = async_channel::unbounded();
+            let (opened, seen) = mpsc::channel();
+            *lock_unpoisoned(&slot.inventory) = Some(Err(error.into()));
+            std::thread::scope(|scope| {
+                let worker = scope.spawn(|| {
+                    supervise_camera(&stop, &slot, &wake, &handoff, |_, device, _| {
+                        opened.send(device.id.clone()).unwrap();
+                        Err(CAMERA_FAILED_MESSAGE.into())
+                    })
+                });
+                let result = std::panic::catch_unwind(|| {
+                    let until = Instant::now() + Duration::from_secs(2);
+                    while lock_unpoisoned(&slot.status).is_none() {
+                        assert!(Instant::now() < until);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    *lock_unpoisoned(&slot.inventory) =
+                        Some(Ok(vec![nokhwa::utils::CameraInfo::new("Desk", "", "a", CameraIndex::Index(0))]));
+                    if error == CAMERA_BLOCKED_MESSAGE {
+                        assert!(seen.recv_timeout(RETRY_DELAY + Duration::from_millis(100)).is_err());
+                        *lock_unpoisoned(&slot.request) =
+                            CaptureRequest { choice: 1, device: "a".into(), ..Default::default() };
+                    }
+                    assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap(), "a");
+                });
+                stop.store(true, Ordering::Relaxed);
+                worker.join().unwrap();
+                result.unwrap();
+            });
+        }
+    }
+
+    #[test]
     fn menu_and_scene_reuse_the_returned_camera_and_retry_a_quick_switch_back() {
         let slot = CameraSlot::default();
         let stop = AtomicBool::new(false);
@@ -1048,6 +1092,12 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 assert_eq!(*lock_unpoisoned(&slot.request), saved);
+                let missing_scene =
+                    CaptureRequest { device: "missing-scene".into(), resolution: Resolution::R480, ..saved };
+                *lock_unpoisoned(&slot.request) = missing_scene.clone();
+                assert_eq!(changes.recv_timeout(timeout).unwrap(), missing_scene);
+                assert!(seen.try_recv().is_err());
+                assert!(matches!(*lock_unpoisoned(&slot.status), Some(CameraStatus::Live)));
                 // A menu click increments choice. Applying a snapshot Scene replaces settings directly.
                 let menu = CaptureRequest {
                     choice: 1,
