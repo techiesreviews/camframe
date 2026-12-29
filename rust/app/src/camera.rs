@@ -242,7 +242,7 @@ fn run_demo_loop(stop: &AtomicBool, slot: &CameraSlot, wake: &async_channel::Sen
     while !stop.load(Ordering::Relaxed) {
         let view = lock_unpoisoned(&slot.view).unwrap_or_default();
         let pattern = generate_demo_pattern(640, 360, tick);
-        let frame = frame_for_display(&pattern, view);
+        let frame = frame_for_display(&pattern, view).expect("a complete demo frame");
         let halo = halo_for(slot, &frame.image);
         store_frame(slot, wake, frame, halo);
         tick = tick.wrapping_add(1);
@@ -395,9 +395,10 @@ fn decode_and_show(
     }
     // The slow work runs without the lock, so the reading thread never waits for it.
     let res = frame.resolution();
-    let shown = decode_to_bgra(frame.source_frame_format(), frame.buffer(), res.width(), res.height()).map(|decoded| {
-        let view = lock_unpoisoned(&slot.view).unwrap_or_default();
-        let framed = frame_for_display(&decoded, view);
+    let shown = decode_for_display(frame.source_frame_format(), frame.buffer(), res.width(), res.height(), || {
+        lock_unpoisoned(&slot.view).unwrap_or_default()
+    })
+    .map(|framed| {
         let halo = halo_for(slot, &framed.image);
         (framed, halo)
     });
@@ -802,6 +803,28 @@ fn classify_error(raw: &str) -> String {
     }
 }
 
+// Validate the whole buffer even when the crop would only read its first few bytes.
+// The full decoder also needs four bytes per pixel in a single allocation.
+fn raw_pixels(format: FrameFormat, data: &[u8], width: u32, height: u32) -> Option<usize> {
+    let pixels = (width as usize).checked_mul(height as usize)?;
+    if pixels == 0 || pixels > isize::MAX as usize / 4 {
+        return None;
+    }
+    let required = match format {
+        FrameFormat::MJPEG => return None,
+        FrameFormat::NV12 => {
+            if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+                return None;
+            }
+            pixels + pixels / 2
+        }
+        FrameFormat::YUYV => pixels * 2,
+        FrameFormat::RAWRGB | FrameFormat::RAWBGR => pixels * 3,
+        FrameFormat::GRAY => pixels,
+    };
+    (data.len() >= required).then_some(pixels)
+}
+
 /// Decodes a camera frame buffer straight into BGRA8.
 pub fn decode_to_bgra(format: FrameFormat, data: &[u8], width: u32, height: u32) -> Option<BgraFrame> {
     if format == FrameFormat::MJPEG {
@@ -817,17 +840,10 @@ pub fn decode_to_bgra(format: FrameFormat, data: &[u8], width: u32, height: u32)
         });
     }
 
-    let pixels = (width as usize).checked_mul(height as usize)?;
-    if pixels == 0 {
-        return None;
-    }
-
+    let pixels = raw_pixels(format, data, width, height)?;
     let bytes = match format {
         FrameFormat::MJPEG => return None,
         FrameFormat::YUYV => {
-            if data.len() < pixels * 2 {
-                return None;
-            }
             let mut out = Vec::with_capacity(pixels * 4);
             for &[y0, u, y1, v] in data[..pixels * 2].as_chunks::<4>().0 {
                 out.extend_from_slice(&yuv_to_bgra(y0, u, v));
@@ -837,9 +853,6 @@ pub fn decode_to_bgra(format: FrameFormat, data: &[u8], width: u32, height: u32)
         }
         FrameFormat::NV12 => {
             let (w, h) = (width as usize, height as usize);
-            if !w.is_multiple_of(2) || !h.is_multiple_of(2) || data.len() < pixels + pixels / 2 {
-                return None;
-            }
             let (luma, chroma) = data.split_at(pixels);
             let mut out = Vec::with_capacity(pixels * 4);
             for row in 0..h {
@@ -851,9 +864,6 @@ pub fn decode_to_bgra(format: FrameFormat, data: &[u8], width: u32, height: u32)
             out
         }
         FrameFormat::RAWRGB => {
-            if data.len() < pixels * 3 {
-                return None;
-            }
             let mut out = Vec::with_capacity(pixels * 4);
             for &[r, g, b] in data[..pixels * 3].as_chunks::<3>().0 {
                 out.extend_from_slice(&[b, g, r, 255]);
@@ -861,9 +871,6 @@ pub fn decode_to_bgra(format: FrameFormat, data: &[u8], width: u32, height: u32)
             out
         }
         FrameFormat::RAWBGR => {
-            if data.len() < pixels * 3 {
-                return None;
-            }
             let mut out = Vec::with_capacity(pixels * 4);
             for &[b, g, r] in data[..pixels * 3].as_chunks::<3>().0 {
                 out.extend_from_slice(&[b, g, r, 255]);
@@ -871,9 +878,6 @@ pub fn decode_to_bgra(format: FrameFormat, data: &[u8], width: u32, height: u32)
             out
         }
         FrameFormat::GRAY => {
-            if data.len() < pixels {
-                return None;
-            }
             let mut out = Vec::with_capacity(pixels * 4);
             for &luma in &data[..pixels] {
                 out.extend_from_slice(&[luma, luma, luma, 255]);
@@ -896,18 +900,107 @@ fn yuv_to_bgra(y: u8, u: u8, v: u8) -> [u8; 4] {
     [b, g, r, 255]
 }
 
-fn frame_for_display(source: &BgraFrame, view: OutputView) -> DisplayFrame {
-    DisplayFrame { source: (source.width, source.height), image: cover_resample(source, view) }
+fn decode_for_display(
+    format: FrameFormat,
+    data: &[u8],
+    width: u32,
+    height: u32,
+    mut latest_view: impl FnMut() -> OutputView,
+) -> Option<DisplayFrame> {
+    // A small bubble uses only a fraction of a raw frame. Keep the full decoder for larger
+    // views and MJPEG, and read the view after that work so a resize takes effect immediately.
+    if format != FrameFormat::MJPEG {
+        let pixels = raw_pixels(format, data, width, height)?;
+        let view = latest_view();
+        if display_pixels(view)? <= pixels / 4 {
+            let source = (width, height);
+            let image = sample_raw(format, data, source, view);
+            // Reframe at most once so continuous dragging cannot starve the display.
+            let latest = latest_view();
+            let image = if view == latest { image? } else { sample_raw(format, data, source, latest)? };
+            return Some(DisplayFrame { source, image });
+        }
+    }
+    let decoded = decode_to_bgra(format, data, width, height)?;
+    frame_for_display(&decoded, latest_view())
+}
+
+// Only called with a complete buffer checked by raw_pixels.
+fn sample_raw(format: FrameFormat, data: &[u8], source: (u32, u32), view: OutputView) -> Option<BgraFrame> {
+    let (w, h) = (source.0 as usize, source.1 as usize);
+    match format {
+        FrameFormat::MJPEG => None,
+        FrameFormat::NV12 => {
+            let (luma, chroma) = data.split_at(w * h);
+            sample_view(source, view, |y| {
+                let row = &luma[y * w..(y + 1) * w];
+                let uv = &chroma[(y / 2) * w..];
+                Some(move |x: usize| yuv_to_bgra(row[x], uv[x & !1], uv[x | 1]))
+            })
+        }
+        FrameFormat::YUYV => {
+            // The decoder pairs consecutive pixels even across odd-width rows. If the last
+            // pixel is unpaired, the old crop can still use every complete row.
+            let pairs = data[..w * h * 2].as_chunks::<4>().0;
+            sample_view(source, view, |y| {
+                if (y + 1) * w > pairs.len() * 2 {
+                    return None;
+                }
+                Some(move |x: usize| {
+                    let i = y * w + x;
+                    let pair = pairs[i / 2];
+                    yuv_to_bgra(pair[(i % 2) * 2], pair[1], pair[3])
+                })
+            })
+        }
+        FrameFormat::RAWRGB | FrameFormat::RAWBGR => {
+            let triples = data.as_chunks::<3>().0;
+            sample_view(source, view, |y| {
+                let row = &triples[y * w..(y + 1) * w];
+                Some(move |x: usize| {
+                    let [first, green, last] = row[x];
+                    if format == FrameFormat::RAWRGB { [last, green, first, 255] } else { [first, green, last, 255] }
+                })
+            })
+        }
+        FrameFormat::GRAY => sample_view(source, view, |y| {
+            let row = &data[y * w..(y + 1) * w];
+            Some(move |x: usize| [row[x], row[x], row[x], 255])
+        }),
+    }
+}
+
+fn frame_for_display(source: &BgraFrame, view: OutputView) -> Option<DisplayFrame> {
+    let size = (source.width, source.height);
+    let stride = source.width as usize;
+    let pixels = source.bytes.as_chunks::<4>().0;
+    let image = sample_view(size, view, |y| {
+        let row = pixels.get(y * stride..(y + 1) * stride)?;
+        Some(move |x: usize| row[x])
+    })?;
+    Some(DisplayFrame { source: size, image })
+}
+
+pub fn cover_resample(source: &BgraFrame, view: OutputView) -> BgraFrame {
+    frame_for_display(source, view).expect("a complete BGRA frame").image
+}
+
+fn display_pixels(view: OutputView) -> Option<usize> {
+    let pixels = (view.width.max(1) as usize).checked_mul(view.height.max(1) as usize)?;
+    (pixels <= isize::MAX as usize / 4).then_some(pixels)
 }
 
 /// Cuts out the part of the frame the framing shows (cover crop at the framing origin, then zoom
 /// around it), resamples it to `view.width × view.height`, and mirrors the cut-out as a whole, so
 /// a mirrored, off-centre framing still fills the bubble (known gap KG-10 of 0.9.0).
-pub fn cover_resample(source: &BgraFrame, view: OutputView) -> BgraFrame {
+fn sample_view<Pixel: Fn(usize) -> [u8; 4]>(
+    (src_w, src_h): (u32, u32),
+    view: OutputView,
+    source_row: impl Fn(usize) -> Option<Pixel>,
+) -> Option<BgraFrame> {
+    let pixels = display_pixels(view)?;
     let dst_w = view.width.max(1);
     let dst_h = view.height.max(1);
-    let src_w = source.width.max(1);
-    let src_h = source.height.max(1);
 
     let (left, top, width, height) =
         visible_source_rect((src_w, src_h), (f64::from(dst_w), f64::from(dst_h)), view.position, view.zoom);
@@ -919,25 +1012,20 @@ pub fn cover_resample(source: &BgraFrame, view: OutputView) -> BgraFrame {
         let u = (dx as f32 + 0.5) / dst_w as f32;
         let u_mirrored = if view.mirror { 1.0 - u } else { u };
         let sx = (crop_x0 + u_mirrored * visible_src_w).clamp(0.0, (src_w - 1) as f32) as usize;
-        x_map.push(sx * 4);
+        x_map.push(sx);
     }
 
-    let mut out = vec![0u8; dst_w as usize * dst_h as usize * 4];
-    let src_stride = src_w as usize * 4;
-    let dst_stride = dst_w as usize * 4;
-
-    for dy in 0..dst_h {
+    let mut out = vec![0; pixels * 4];
+    for (dy, row) in out.as_chunks_mut::<4>().0.chunks_exact_mut(dst_w as usize).enumerate() {
         let v = (dy as f32 + 0.5) / dst_h as f32;
         let sy = (crop_y0 + v * visible_src_h).clamp(0.0, (src_h - 1) as f32) as usize;
-        let src_row = &source.bytes[sy * src_stride..(sy + 1) * src_stride];
-        let dst_row = &mut out[dy as usize * dst_stride..(dy as usize + 1) * dst_stride];
-        for (dx, &sx_off) in x_map.iter().enumerate() {
-            let dst_off = dx * 4;
-            dst_row[dst_off..dst_off + 4].copy_from_slice(&src_row[sx_off..sx_off + 4]);
+        let pixel = source_row(sy)?;
+        for (dst, &sx) in row.iter_mut().zip(&x_map) {
+            *dst = pixel(sx);
         }
     }
 
-    BgraFrame { width: dst_w, height: dst_h, bytes: out }
+    Some(BgraFrame { width: dst_w, height: dst_h, bytes: out })
 }
 
 /// A small, premultiplied blur of the shaped live frame. The camera covers its centre, leaving
@@ -1026,6 +1114,9 @@ pub fn generate_demo_pattern(width: u32, height: u32, tick: u32) -> BgraFrame {
 
     BgraFrame { width, height, bytes }
 }
+
+#[cfg(test)]
+mod raw_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1165,7 +1256,7 @@ mod tests {
                 store_frame(
                     &slot,
                     &wake,
-                    frame_for_display(&generate_demo_pattern(2, 2, 0), OutputView::default()),
+                    frame_for_display(&generate_demo_pattern(2, 2, 0), OutputView::default()).unwrap(),
                     Some(generate_demo_pattern(2, 2, 0)),
                 );
                 *lock_unpoisoned(&slot.request) =
