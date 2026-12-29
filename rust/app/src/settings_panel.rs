@@ -395,16 +395,18 @@ impl BubbleOverlay {
                     ),
             )
     }
-    fn update_slider(&mut self, x: f64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((key, min, max)) = self.slider_drag else { return };
+    fn settings_bounds(&self, window: &Window) -> Rect {
         let native = rect_of(window.bounds());
-        let bounds = camframe_core::chrome::settings_bounds(
+        camframe_core::chrome::settings_bounds(
             native.width as u32,
             native.height as u32,
             self.presentation.fullscreen,
             self.guide_reserve(),
-        );
-        let mut range_bounds = bounds;
+        )
+    }
+    fn update_slider(&mut self, x: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, min, max)) = self.slider_drag else { return };
+        let mut range_bounds = self.settings_bounds(window);
         if self.settings_scrollbar.get() {
             range_bounds.width -= scrollbar_width() as i64;
         }
@@ -425,13 +427,7 @@ impl BubbleOverlay {
     }
 
     pub(super) fn render_settings(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let native = rect_of(window.bounds());
-        let bounds = camframe_core::chrome::settings_bounds(
-            native.width as u32,
-            native.height as u32,
-            self.presentation.fullscreen,
-            self.guide_reserve(),
-        );
+        let bounds = self.settings_bounds(window);
         let scroll_height = f32::from(self.settings_scroll.bounds().size.height);
         let max_scroll = f32::from(self.settings_scroll.max_offset().y);
         let rows = (self.settings.presets.len() + 1).div_ceil(2) as f32;
