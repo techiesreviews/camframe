@@ -758,46 +758,19 @@ impl BubbleOverlay {
                     )
                 })
                 .when(cfg!(target_os = "windows"), |bar| {
-                    bar.child(
-                        div()
-                            .absolute()
-                            .top_0()
+                    let arrow = |position: gpui::Div, glyph: &'static str| {
+                        position
                             .w_full()
                             .h(px(17.0))
-                            .bg(rgb(if self.high_contrast {
-                                PANEL
-                            } else if cfg!(target_os = "windows") {
-                                0xf1f1f1
-                            } else {
-                                0xffffff
-                            }))
+                            .bg(rgb(if self.high_contrast { PANEL } else { 0xf1f1f1 }))
                             .flex()
                             .items_center()
                             .justify_center()
                             .text_size(px(8.0))
                             .text_color(rgb(if self.high_contrast { TEXT } else { 0x5e5e5e }))
-                            .child("▲"),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .w_full()
-                            .h(px(17.0))
-                            .bg(rgb(if self.high_contrast {
-                                PANEL
-                            } else if cfg!(target_os = "windows") {
-                                0xf1f1f1
-                            } else {
-                                0xffffff
-                            }))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(8.0))
-                            .text_color(rgb(if self.high_contrast { TEXT } else { 0x5e5e5e }))
-                            .child("▼"),
-                    )
+                            .child(glyph)
+                    };
+                    bar.child(arrow(div().absolute().top_0(), "▲")).child(arrow(div().absolute().bottom_0(), "▼"))
                 }),
         )
     }
