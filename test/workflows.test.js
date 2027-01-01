@@ -22,7 +22,7 @@ test('checks.yml has a read-only token, no secrets and no build or publish step'
   assert.doesNotMatch(checks, /secrets\.|contents: write|electron-builder|npm run (dist|pack)|gh release/)
 })
 
-test('dev-test-build.yml builds every push to dev and can publish nothing', () => {
+test('dev-test-build.yml offers a test build for every push to dev and can publish nothing', () => {
   assert.match(devTestBuild, /^ {2}push:\n {4}branches: \[dev\]\n/m)
   assert.match(devTestBuild, /^permissions:\n {2}contents: read$/m)
   assert.match(devTestBuild, /^concurrency:\n {2}group: dev-test-build-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m, 'the newest merge wins')
@@ -39,9 +39,9 @@ test('dev-test-build.yml links every build it uploads, and nothing else', () => 
 })
 
 test('dev builds only the two Rust workflows and lists their downloads', () => {
-  assert.deepEqual([...devTestBuild.split('jobs:\n')[1].matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]), ['rust-windows', 'rust-macos', 'downloads'])
+  assert.deepEqual([...devTestBuild.split('jobs:\n')[1].matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]), ['source', 'rust-windows', 'rust-macos', 'downloads'])
   for (const os of ['windows', 'macos']) assert.ok(devTestBuild.includes(`uses: ./.github/workflows/rust-${os}.yml`))
-  assert.match(devTestBuild, /^    needs: \[rust-windows, rust-macos\]$/m)
+  assert.match(devTestBuild, /^    needs: \[source, rust-windows, rust-macos\]$/m)
   assert.doesNotMatch(devTestBuild, /npm(?:.cmd)? run dist|package-check|matrix.command/)
 })
 
@@ -138,4 +138,31 @@ chmod +x "$src/configure"
   assert.ok(!readdirSync(dir).includes('ran-corrupt'))
   assert.notEqual(run('0.0.0').status, 0, 'a rebuilt shell with the wrong version must fail too')
   assert.equal(builds(), 3)
+})
+
+test('one PR builds each platform once after the release checks, while tags and manual runs build fresh', () => {
+  const release = workflow('release-rust.yml')
+  for (const path of ['rust/**', 'test/fixtures/preferences/**', 'src/settings.js', 'src/scenes.js', 'src/camera-session.js',
+    '.github/workflows/dev-test-build.yml', '.github/workflows/rust-windows.yml', '.github/workflows/rust-macos.yml', '.github/scripts/**']) {
+    assert.ok(release.split('  pull_request:\n')[1].split('  push:\n')[0].includes(`- '${path}'`), path)
+  }
+  assert.ok(release.includes("format('Test PR {0} at {1}', github.event.number, github.sha)"))
+  assert.match(release, /  test-build:\n    if: github.event_name == 'pull_request'\n    needs: hold\n[\s\S]*?uses: \.\/\.github\/workflows\/dev-test-build\.yml/)
+  assert.doesNotMatch(devTestBuild, /^  pull_request:/m)
+  assert.match(devTestBuild, /^  workflow_call:$/m)
+  assert.match(devTestBuild, /^    if: github.event_name == 'push' && github.ref == 'refs\/heads\/dev'$/m)
+  for (const os of ['windows', 'macos']) {
+    const platform = workflow(`rust-${os}.yml`)
+    assert.doesNotMatch(platform, /^  (pull_request|push):/m)
+    assert.match(platform, /^  workflow_dispatch:$/m)
+    const releaseJob = release.split(`\n  ${os}:\n`)[1].split('\n\n')[0]
+    assert.match(releaseJob, /^    if: github.event_name != 'pull_request'$/m)
+    assert.match(releaseJob, /^    needs: hold$/m)
+    const devJob = devTestBuild.split(`\n  rust-${os}:\n`)[1].split('\n\n')[0]
+    assert.match(devJob, /needs: source\n    if: \$\{\{ !cancelled\(\) && needs.source.outputs.run == '' \}\}/)
+    assert.equal(devTestBuild.split(`uses: ./.github/workflows/rust-${os}.yml`).length, 2)
+  }
+  assert.match(devTestBuild, /BUILD_RUN: \$\{\{ needs.source.outputs.run \|\| github.run_id \}\}/)
+  assert.match(devTestBuild, /RUN_PAGE: .*\/actions\/runs\/\$\{\{ needs.source.outputs.run \|\| github.run_id \}\}/)
+  assert.match(devTestBuild, /actions\/runs\/\$BUILD_RUN\/artifacts/)
 })

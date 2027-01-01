@@ -8,26 +8,6 @@ name: Rust app (macOS)
 on:
   workflow_call:
   workflow_dispatch:
-  # The Preferences fixtures and 0.9.0's settings and Scenes rules are the Rust app's contract
-  # (ADR 0041), so a change there runs this job too.
-  pull_request:
-    paths:
-      - 'rust/**'
-      - 'test/fixtures/preferences/**'
-      - 'src/settings.js'
-      - 'src/scenes.js'
-      - 'src/camera-session.js'
-      - '.github/workflows/rust-macos.yml'
-  push:
-    branches:
-      - 'build/tools-393-**'
-    paths:
-      - 'rust/**'
-      - 'test/fixtures/preferences/**'
-      - 'src/settings.js'
-      - 'src/scenes.js'
-      - 'src/camera-session.js'
-      - '.github/workflows/rust-macos.yml'
 
 permissions:
   contents: read
