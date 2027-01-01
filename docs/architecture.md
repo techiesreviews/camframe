@@ -55,7 +55,7 @@ global shortcuts / tray
 | `scripts/electron-smoke.mjs` | Real Electron lifecycle, preload/IPC, synthetic-camera, Full screen/profile, accessibility-emulation, and screenshot smoke | `npm run test:electron` / Windows CI; uses main-process-only `CAMFRAME_E2E*` environment hooks |
 | `scripts/package-check.mjs`, `scripts/package-check-lib.mjs` | Compares a finished Electron build with the source tree: the exact files and bytes in the ASAR, `package.json` name/version/type/main, English as the only language, the processor of the main program, and the version and processor in each download name; lists every download with its size and SHA-256 | `node scripts/package-check.mjs <x64\|arm64>` after a build; the manual Electron workflow, before the upload (ADR 0048) |
 | `.github/workflows/checks.yml` | `npm ci` without the Electron binary, then `npm test` on Node 24; read-only token, no secrets, no build, no publish (`test/workflows.test.js`) | Every pull request and every push to `dev` |
-| `.github/workflows/dev-test-build.yml` | Unsigned test downloads of `dev`: CamFrame (Rust) for Windows and macOS, linked on the run page; read-only token, publishes nothing (`test/workflows.test.js`) | Every push to `dev`, a pull request that changes it, or by hand |
+| `.github/workflows/dev-test-build.yml` | Unsigned test downloads of `dev`: CamFrame (Rust) for Windows and macOS, linked on the run page; read-only token, publishes nothing (`test/workflows.test.js`) | Every push to `dev` (reuse matching downloads), a call from `release-rust.yml` for Rust pull requests, or by hand (ADR 0056) |
 | `.github/workflows/build-desktop.yml` | Manual Electron packages for Windows and macOS. No tag trigger or publication (ADR 0053) | By hand only |
 
 ## State ownership
