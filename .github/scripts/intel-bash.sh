@@ -4,11 +4,14 @@ set -euo pipefail
 export HOMEBREW_NO_AUTO_UPDATE=1
 cache="$RUNNER_TEMP/camframe-bash"
 version=$1
+expected=$version
+# Homebrew omits the patch number on a new minor release.
+if [[ $version != *.*.* ]]; then expected=$version.0; fi
 
 check_bash() {
   [[ -f "$cache/bash" && -x "$cache/bash" && -f "$cache/sha256" ]] || return 1
   [[ $(shasum -a 256 < "$cache/bash") == "$(cat "$cache/sha256")" ]] || return 1
-  [[ $("$cache/bash" --noprofile --norc -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"') == "$version" ]]
+  [[ $("$cache/bash" --noprofile --norc -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"') == "$expected" ]]
 }
 
 if ! check_bash; then

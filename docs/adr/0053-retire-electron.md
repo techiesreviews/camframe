@@ -2,6 +2,8 @@
 
 ## Status
 
+[ADR 0056](0056-reuse-verified-test-builds.md) changed when dev builds on 2027-01-01. It now reuses matching downloads.
+
 Accepted on 2026-12-28. Lex said "let's deprecate the electron version".
 
 ## Decision

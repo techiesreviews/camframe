@@ -7,9 +7,9 @@ run-name: ${{ github.event_name == 'pull_request' && format('Test PR {0} at {1}'
 # macOS with the same jobs as every test build, and publishes the installers. Electron is retired:
 # build-desktop.yml runs only by hand and publishes nothing (ADR 0053).
 # A manual run builds and checks the same files and publishes nothing, even when it is started on a
-# tag: only a tag push publishes. GitHub offers the manual run only once this file is on the default
-# branch, so a pull request that changes the release path (this file, the two build workflows, the
-# test or the release notes) runs it too, also without publishing.
+# tag. Only a tag push publishes. Pull requests touching Rust, its fixtures, the shared
+# Preferences rules or the build run the release checks and one shared test build.
+# Only manual runs and tags use the separate windows and macos jobs below.
 
 on:
   workflow_dispatch:

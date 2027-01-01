@@ -26,16 +26,29 @@ export function matchingBuild (repo, sha, api) {
   if (downloads.every(name => {
     const matches = artifacts.filter(a => a.name === name)
     return matches.length === 1 && matches[0].expired === false && matches[0].size_in_bytes > 0
-  })) return run.id
+  })) return { run: run.id, number: pr.number }
+}
+
+// A PR-local entry means the runner had to fill its own cache. Use only its
+// presence as a hint. Never copy a PR's binary into the shared dev cache.
+export function needsShell (number, api) {
+  try {
+    const { actions_caches: caches } = api(`actions/caches?ref=refs/pull/${number}/merge&key=bash-x64-`)
+    return caches.length > 0
+  } catch {
+    return false
+  }
 }
 
 if (import.meta.main) {
   const { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, GITHUB_OUTPUT: output } = process.env
   try {
-    const run = matchingBuild(repo, sha, path => JSON.parse(execFileSync('gh', ['api', `repos/${repo}/${path}`],
-      { encoding: 'utf8', timeout: 20000, maxBuffer: 8 * 1024 * 1024 })))
-    if (run) {
-      appendFileSync(output, `run=${run}\n`)
+    const api = path => JSON.parse(execFileSync('gh', ['api', `repos/${repo}/${path}`],
+      { encoding: 'utf8', timeout: 20000, maxBuffer: 8 * 1024 * 1024 }))
+    const build = matchingBuild(repo, sha, api)
+    if (build) {
+      const { run, number } = build
+      appendFileSync(output, `run=${run}\nprepare=${needsShell(number, api)}\n`)
       console.log(`Linking the verified downloads from run ${run}`)
     } else console.log('No matching pull request build. Building all three downloads.')
   } catch {

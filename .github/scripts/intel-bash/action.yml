@@ -1,0 +1,26 @@
+name: Prepare Intel Bash
+description: Check the cached Intel shell or compile a fresh copy.
+runs:
+  using: composite
+  steps:
+    - name: Identify the Intel image and Bash version
+      id: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: 1
+      shell: bash
+      run: |
+        version=$(brew info --json=v2 bash | jq -er '.formulae[0].versions.stable')
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the Intel shell by image, version and build script
+      uses: actions/cache@v5
+      with:
+        path: ${{ runner.temp }}/camframe-bash
+        key: bash-x64-${{ steps.bash.outputs.image }}-${{ steps.bash.outputs.version }}-${{ hashFiles('.github/scripts/intel-bash.sh') }}
+
+    - name: Verify or build Bash on Intel
+      env:
+        BASH_RELEASE: ${{ steps.bash.outputs.version }}
+      shell: bash
+      run: /bin/bash .github/scripts/intel-bash.sh "$BASH_RELEASE"

@@ -93,28 +93,9 @@ jobs:
       - name: Install comparison dependencies
         run: npm ci
 
-      - name: Identify the Intel image and Bash version
+      - name: Prepare Intel Bash
         if: matrix.arch == 'x64'
-        id: bash
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-        run: |
-          version=$(brew info --json=v2 bash | jq -er '.formulae[0].versions.stable')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the Intel shell by image, version and build script
-        if: matrix.arch == 'x64'
-        uses: actions/cache@v5
-        with:
-          path: ${{ runner.temp }}/camframe-bash
-          key: bash-x64-${{ steps.bash.outputs.image }}-${{ steps.bash.outputs.version }}-${{ hashFiles('.github/scripts/intel-bash.sh') }}
-
-      - name: Verify or build Bash on Intel
-        if: matrix.arch == 'x64'
-        env:
-          BASH_RELEASE: ${{ steps.bash.outputs.version }}
-        run: /bin/bash .github/scripts/intel-bash.sh "$BASH_RELEASE"
+        uses: ./.github/scripts/intel-bash
 
       - name: Install the Apple Silicon Bash package
         if: matrix.arch == 'arm64'

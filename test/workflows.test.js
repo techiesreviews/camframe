@@ -39,7 +39,7 @@ test('dev-test-build.yml links every build it uploads, and nothing else', () => 
 })
 
 test('dev builds only the two Rust workflows and lists their downloads', () => {
-  assert.deepEqual([...devTestBuild.split('jobs:\n')[1].matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]), ['source', 'rust-windows', 'rust-macos', 'downloads'])
+  assert.deepEqual([...devTestBuild.split('jobs:\n')[1].matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]), ['source', 'prepare-bash', 'rust-windows', 'rust-macos', 'downloads'])
   for (const os of ['windows', 'macos']) assert.ok(devTestBuild.includes(`uses: ./.github/workflows/rust-${os}.yml`))
   assert.match(devTestBuild, /^    needs: \[source, rust-windows, rust-macos\]$/m)
   assert.doesNotMatch(devTestBuild, /npm(?:.cmd)? run dist|package-check|matrix.command/)
@@ -102,7 +102,11 @@ test('every Electron build is checked against the source before its downloads ar
 })
 
 test('Intel reuses a checked Bash only for the matching image, version and build script', { skip: process.platform === 'win32' }, (t) => {
-  const mac = workflow('rust-macos.yml')
+  const mac = workflow('../scripts/intel-bash/action.yml')
+  assert.match(workflow('rust-macos.yml'), /if: matrix.arch == 'x64'\n        uses: \.\/\.github\/scripts\/intel-bash/)
+  const prepare = devTestBuild.split('  prepare-bash:\n')[1].split('\n\n')[0]
+  assert.match(prepare, /if: needs.source.outputs.prepare == 'true'/)
+  assert.match(prepare, /uses: \.\/\.github\/scripts\/intel-bash/)
   assert.match(mac, /key: bash-x64-\$\{\{ steps\.bash\.outputs\.image \}\}-\$\{\{ steps\.bash\.outputs\.version \}\}-\$\{\{ hashFiles\('\.github\/scripts\/intel-bash\.sh'\) \}\}/)
   assert.match(mac, /image=\$ImageOS-\$ImageVersion/)
   assert.match(mac, /run: \/bin\/bash \.github\/scripts\/intel-bash\.sh "\$BASH_RELEASE"/)
@@ -138,6 +142,9 @@ chmod +x "$src/configure"
   assert.ok(!readdirSync(dir).includes('ran-corrupt'))
   assert.notEqual(run('0.0.0').status, 0, 'a rebuilt shell with the wrong version must fail too')
   assert.equal(builds(), 3)
+  writeFileSync(join(dir, 'make'), "#!/bin/sh\nprintf '#!/bin/sh\\necho 5.3.0\\n' > bash\n", { mode: 0o755 })
+  assert.equal(run('5.3').status, 0, 'a new Bash release has patch level zero')
+  assert.equal(builds(), 4)
 })
 
 test('one PR builds each platform once after the release checks, while tags and manual runs build fresh', () => {
@@ -148,6 +155,10 @@ test('one PR builds each platform once after the release checks, while tags and 
   }
   assert.ok(release.includes("format('Test PR {0} at {1}', github.event.number, github.sha)"))
   assert.match(release, /  test-build:\n    if: github.event_name == 'pull_request'\n    needs: hold\n[\s\S]*?uses: \.\/\.github\/workflows\/dev-test-build\.yml/)
+  for (const job of [release.split('  test-build:\n')[1], devTestBuild.split('  source:\n')[1]]) {
+    const permissions = job.split('    permissions:\n')[1].match(/^(?:      [a-z-]+: \w+\n)+/)[0]
+    assert.deepEqual(permissions.trim().split(/\n +/).sort(), ['actions: read', 'contents: read', 'pull-requests: read'])
+  }
   assert.doesNotMatch(devTestBuild, /^  pull_request:/m)
   assert.match(devTestBuild, /^  workflow_call:$/m)
   assert.match(devTestBuild, /^    if: github.event_name == 'push' && github.ref == 'refs\/heads\/dev'$/m)

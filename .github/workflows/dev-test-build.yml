@@ -31,6 +31,7 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.lookup.outputs.run }}
+      prepare: ${{ steps.lookup.outputs.prepare }}
     steps:
       - name: Check out the download lookup
         uses: actions/checkout@v7
@@ -45,7 +46,21 @@ jobs:
         id: lookup
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/test-build.mjs
+        run: node .github/scripts/find-build.mjs
+
+  # A shell cached in a PR belongs to that PR alone. Prepare a trusted copy on dev
+  # for the next PR. Listing the downloads doesn't wait for an Intel machine.
+  prepare-bash:
+    needs: source
+    if: needs.source.outputs.prepare == 'true'
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: ./.github/scripts/intel-bash
 
   rust-windows:
     needs: source
