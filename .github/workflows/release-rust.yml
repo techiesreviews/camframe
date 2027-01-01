@@ -1,4 +1,6 @@
 name: Release Rust app
+# The dev download lookup compares this PR merge commit's tree with the new dev tree.
+run-name: ${{ github.event_name == 'pull_request' && format('Test PR {0} at {1}', github.event.number, github.sha) || format('Check Rust release {0}', github.ref_name) }}
 
 # Publishes the Rust app (rust/) as a GitHub release (ADR 0046).
 # A `rust-v<version>` tag checks the release records, builds and checks the app on Windows and
@@ -18,6 +20,13 @@ on:
       - '.github/workflows/rust-macos.yml'
       - 'test/rust-release.test.js'
       - 'rust/packaging/release-notes.md'
+      - '.github/workflows/dev-test-build.yml'
+      - '.github/scripts/**'
+      - 'rust/**'
+      - 'test/fixtures/preferences/**'
+      - 'src/settings.js'
+      - 'src/scenes.js'
+      - 'src/camera-session.js'
   push:
     tags:
       - 'rust-v*'
@@ -43,12 +52,24 @@ jobs:
       - name: Check the version, the tag and its Go record
         run: node --test test/rust-release.test.js
 
+  # PRs share one set of verified downloads. Manual builds and tags always build from scratch.
+  test-build:
+    if: github.event_name == 'pull_request'
+    needs: hold
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/dev-test-build.yml
+
   windows:
+    if: github.event_name != 'pull_request'
     name: Windows
     needs: hold
     uses: ./.github/workflows/rust-windows.yml
 
   macos:
+    if: github.event_name != 'pull_request'
     name: macOS
     needs: hold
     uses: ./.github/workflows/rust-macos.yml
