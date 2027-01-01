@@ -113,16 +113,41 @@ jobs:
       - name: Install comparison dependencies
         run: npm ci
 
-      - name: Install modern Bash for Agent Kit
+      - name: Identify the Intel image and Bash version
+        if: matrix.arch == 'x64'
+        id: bash
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
-        run: brew install bash
+        run: |
+          version=$(brew info --json=v2 bash | jq -er '.formulae[0].versions.stable')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Intel shell by image, version and build script
+        if: matrix.arch == 'x64'
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/camframe-bash
+          key: bash-x64-${{ steps.bash.outputs.image }}-${{ steps.bash.outputs.version }}-${{ hashFiles('.github/scripts/intel-bash.sh') }}
+
+      - name: Verify or build Bash on Intel
+        if: matrix.arch == 'x64'
+        env:
+          BASH_RELEASE: ${{ steps.bash.outputs.version }}
+        run: /bin/bash .github/scripts/intel-bash.sh "$BASH_RELEASE"
+
+      - name: Install the Apple Silicon Bash package
+        if: matrix.arch == 'arm64'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          brew install bash
+          echo "$(brew --prefix bash)/bin" >> "$GITHUB_PATH"
 
       - name: Capture Electron 0.9.0 beside Rust
         shell: bash
         run: |
-          node_bin="$(dirname "$(command -v node)")"
-          export PATH="$node_bin:$(brew --prefix)/bin:$PATH"
+          bash --version
           bash scripts/agents/kit parity verification-parity verification-macos
 
       - name: Upload side-by-side comparisons
