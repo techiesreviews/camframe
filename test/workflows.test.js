@@ -100,3 +100,42 @@ test('every Electron build is checked against the source before its downloads ar
   assert.equal(builds.length, 3, name)
   for (const [, platform, arch, flag] of builds) assert.ok(platform.endsWith(`-${arch}`) && arch === flag, `${name} ${platform}`)
 })
+
+test('Intel reuses a checked Bash only for the matching image, version and build script', { skip: process.platform === 'win32' }, (t) => {
+  const mac = workflow('rust-macos.yml')
+  assert.match(mac, /key: bash-x64-\$\{\{ steps\.bash\.outputs\.image \}\}-\$\{\{ steps\.bash\.outputs\.version \}\}-\$\{\{ hashFiles\('\.github\/scripts\/intel-bash\.sh'\) \}\}/)
+  assert.match(mac, /image=\$ImageOS-\$ImageVersion/)
+  assert.match(mac, /run: \/bin\/bash \.github\/scripts\/intel-bash\.sh "\$BASH_RELEASE"/)
+  const dir = mkdtempSync(join(tmpdir(), 'intel-shell-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const script = join(import.meta.dirname, '..', '.github/scripts/intel-bash.sh')
+  // Only the source and build tools are fakes. The cache uses a real shell and checksum.
+  writeFileSync(join(dir, 'brew'), `#!/bin/bash
+set -eu
+[[ "$1" == unpack && "$2" == --patch && "$3" == --destdir=* && "$4" == bash ]]
+src="\${3#--destdir=}/bash-$EXPECTED"
+mkdir -p "$src"
+echo unpack >> "$RUNNER_TEMP/builds"
+printf '#!/bin/sh\\nexit 0\\n' > "$src/configure"
+chmod +x "$src/configure"
+`, { mode: 0o755 })
+  writeFileSync(join(dir, 'make'), '#!/bin/sh\ncp /bin/bash bash\n', { mode: 0o755 })
+  const version = spawnSync('/bin/bash', ['-c', 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"'], { encoding: 'utf8' }).stdout.trim()
+  const run = (wanted = version) => spawnSync('/bin/bash', [script, wanted], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: dir, TMPDIR: dir, EXPECTED: wanted,
+      GITHUB_PATH: join(dir, 'path'), PATH: `${dir}:${process.env.PATH}` }
+  })
+  const builds = () => readFileSync(join(dir, 'builds'), 'utf8').trim().split('\n').length
+  for (let i = 0; i < 2; i++) {
+    const result = run()
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(builds(), 1)
+  }
+  assert.equal(readFileSync(join(dir, 'path'), 'utf8'), `${dir}/camframe-bash\n`.repeat(2))
+  writeFileSync(join(dir, 'camframe-bash/bash'), '#!/bin/sh\ntouch "$RUNNER_TEMP/ran-corrupt"\n')
+  assert.equal(run().status, 0)
+  assert.equal(builds(), 2)
+  assert.ok(!readdirSync(dir).includes('ran-corrupt'))
+  assert.notEqual(run('0.0.0').status, 0, 'a rebuilt shell with the wrong version must fail too')
+  assert.equal(builds(), 3)
+})
